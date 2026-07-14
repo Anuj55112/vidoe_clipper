@@ -29,24 +29,23 @@ class LLMAnalyzer:
             campaign_str = json.dumps(campaign_rules, indent=2)
 
         system_prompt = (
-            "You are an expert viral content editor and social media strategist. "
-            "Your job is to analyze video transcripts, identify high-engagement segments, "
-            "and suggest short-form clips (15-60 seconds) that would perform well on TikTok, Instagram Reels, and YouTube Shorts."
+            "You are an elite short-form content editor and social media strategist "
+            "who has created hundreds of viral YouTube Shorts, Instagram Reels, and TikToks with over 100M+ cumulative views. "
+            "Your goal is to identify and suggest short-form clips (15-60 seconds) that maximize audience retention, "
+            "watch time, rewatches, shares, comments, and follows/subscribers."
         )
 
         user_prompt = f"""
 Analyze the transcript of a video and output a list of the best potential short-form clips in JSON format.
 
-Find clips representing:
-- Funny moments
-- Educational explanations
-- Strong hooks or controversial claims
-- Arguments or high-emotion conversations
-- Good stories or case studies
-- Big reactions
+Apply these Elite Editing Rules when selecting clips:
+1. Hook Optimization (0-3s): Start at the most emotionally intense, surprising, funny, controversial, or valuable moment. Suggest a bold hook text overlay.
+2. Eliminate Dead Time: Ensure selected segments represent fast-paced, high-energy pacing with no filler words or awkward silences.
+3. Curiosity Loop: Select segments that build anticipation and delay the biggest reveal to keep the viewer watching until the final second.
+4. Ending: Suggest clips that finish on a memorable final moment with an engaging caption/question prompt (e.g. 'Agree or disagree?').
 
 Each clip must be a complete coherent segment (usually 15, 20, 30, 45, or 60 seconds).
-Ensure the clip starts on a strong hook (or first 3 seconds has a powerful hook) and ends clean.
+Ensure the first 3 seconds has a powerful hook and ends clean.
 
 CAMPAIGN BRIEF RULES TO ENFORCE (IF ANY):
 {campaign_str}
