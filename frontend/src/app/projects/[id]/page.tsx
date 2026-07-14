@@ -487,7 +487,7 @@ export default function ProjectWorkspace() {
                       onChange={(e) => setIsBypassCopyright(e.target.checked)}
                       className="rounded bg-input border-border text-accent focus:ring-accent"
                     />
-                    YouTube Copyright Bypass (Slight Pitch Shift)
+                    Audio Signature Modulation (Slight Pitch Shift)
                   </label>
                 </div>
               </div>
