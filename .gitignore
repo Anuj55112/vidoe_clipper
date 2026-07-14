@@ -1,0 +1,64 @@
+# Python virtual environments
+backend/venv/
+backend/.venv/
+venv/
+.venv/
+ENV/
+
+# Python caching & build artifacts
+**/__pycache__/
+**/*.pyc
+**/*.pyo
+**/*.pyd
+.pytest_cache/
+backend/.pytest_cache/
+.eggs/
+.tox/
+build/
+dist/
+*.egg-info/
+
+# Next.js build output & dependencies
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+
+# Database files (CRITICAL: Contains private API keys and YouTube access/refresh tokens)
+backend/*.db
+backend/*.db-shm
+backend/*.db-wal
+*.db
+*.sqlite
+
+# Environment variables & secrets
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+frontend/.env
+frontend/.env.local
+backend/.env
+
+# macOS system files
+**/.DS_Store
+.AppleDouble
+.LSOverride
+Icon
+
+# Temporary outputs / render clips / models
+**/downloads/
+**/enhanced/
+**/exports/
+**/clips/
+**/*.mp4
+**/*.wav
+**/*.mp3
+**/*.ass
+**/*.srt
+**/*.log
+
+# Project scratch directories
+scratch/
+antigravity/
+.agents/
