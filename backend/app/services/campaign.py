@@ -106,4 +106,4 @@ class CampaignManager:
             "instagram_caption": clip.instagram_caption,
             "youtube_shorts_title": clip.youtube_shorts_title
         }
-        return CampaignValidator.validate_clip(clip_data, transcript_text, rules)
+        return CampaignValidator.validate_clip_compliance(transcript_text, rules)

@@ -120,11 +120,15 @@ def get_queue_item_by_project(db: Session, project_id: int):
     return db.query(models.QueueItem).filter(models.QueueItem.project_id == project_id).first()
 
 def create_queue_item(db: Session, project_id: int):
-    # Check if exists, delete or reset it
     existing = get_queue_item_by_project(db, project_id)
     if existing:
-        db.delete(existing)
+        existing.status = "pending"
+        existing.progress = 0.0
+        existing.current_step = "Created"
+        existing.error_message = None
         db.commit()
+        db.refresh(existing)
+        return existing
     db_item = models.QueueItem(project_id=project_id, status="pending", progress=0.0, current_step="Created")
     db.add(db_item)
     db.commit()
@@ -139,7 +143,7 @@ def update_queue_progress(db: Session, project_id: int, progress: float, current
             item.current_step = current_step
         if status:
             item.status = status
-        if error_message:
+        if error_message is not None:
             item.error_message = error_message
         db.commit()
         db.refresh(item)
@@ -176,7 +180,7 @@ def get_publish_jobs_by_clip(db: Session, clip_id: int):
 
 def get_pending_or_scheduled_jobs(db: Session):
     import datetime
-    now = datetime.datetime.utcnow()
+    now = datetime.datetime.now()
     # return jobs that are queued or scheduled and due
     return db.query(models.PublishJob).filter(
         (models.PublishJob.status == "queued") |
@@ -204,17 +208,21 @@ def update_publish_job(db: Session, job_id: int, status: str, platform_post_id: 
             job.retry_count = retry_count
         if status == "published":
             import datetime
-            job.published_time = datetime.datetime.utcnow()
+            job.published_time = datetime.datetime.now()
         db.commit()
         db.refresh(job)
     return job
 
-def update_publish_job_analytics(db: Session, job_id: int, views: int, likes: int, comments: int):
+def update_publish_job_analytics(db: Session, job_id: int, views: int, likes: int, comments: int, shares: int = 0, retention_data: str = None):
     job = get_publish_job(db, job_id)
     if job:
         job.views = views
         job.likes = likes
         job.comments = comments
+        if shares is not None:
+            job.shares = shares
+        if retention_data is not None:
+            job.retention_data = retention_data
         db.commit()
         db.refresh(job)
     return job

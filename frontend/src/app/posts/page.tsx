@@ -1,265 +1,226 @@
-'use client';
+"use client";
 
-import React, { useState, useEffect } from 'react';
-import Link from 'next/link';
-
-interface PublishJob {
-  id: number;
-  clip_id: number;
-  channel_id: number;
-  status: string;
-  scheduled_time: string | null;
-  published_time: string | null;
-  platform_post_id: string | null;
-  platform_post_url: string | null;
-  error_message: string | null;
-  retry_count: number;
-  views: number;
-  likes: number;
-  comments: number;
-  created_at: string;
-}
-
-interface Clip {
-  id: number;
-  project_id: number;
-  title: string;
-}
-
-interface Project {
-  id: number;
-  name: string;
-}
-
-interface Channel {
-  id: number;
-  name: string;
-  platform: string;
-}
-
-const API_BASE = 'http://127.0.0.1:8000/api';
+import { useState } from "react";
+import Link from "next/link";
+import {
+  Send,
+  Calendar,
+  Clock,
+  ExternalLink,
+  Trash2,
+  RefreshCw,
+  Search,
+  Filter,
+  CheckCircle2,
+  AlertCircle,
+  Play,
+} from "lucide-react";
+import { usePublishJobs, useChannels } from "@/hooks";
+import { api } from "@/lib/api";
+import { PublishJob } from "@/types";
+import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { Modal } from "@/components/ui/modal";
 
 export default function PostsPage() {
-  const [jobs, setJobs] = useState<PublishJob[]>([]);
-  const [clips, setClips] = useState<Record<number, Clip>>({});
-  const [projects, setProjects] = useState<Record<number, Project>>({});
-  const [channels, setChannels] = useState<Record<number, Channel>>({});
-  const [isLoading, setIsLoading] = useState(true);
+  const { jobs = [], isLoading, publishNow, isPublishingNow, rescheduleJob, cancelJob } = usePublishJobs();
+  const { channels = [] } = useChannels();
 
-  const fetchData = async () => {
+  const [filterStatus, setFilterStatus] = useState<string>("all");
+  const [searchQuery, setSearchQuery] = useState<string>("");
+  const [publishingId, setPublishingId] = useState<number | null>(null);
+
+  // Edit schedule modal
+  const [editingJob, setEditingJob] = useState<PublishJob | null>(null);
+  const [newScheduleTime, setNewScheduleTime] = useState("");
+  const [statusMsg, setStatusMsg] = useState("");
+
+  const channelMap = new Map(channels.map((c) => [c.id, c]));
+
+  const filteredJobs = jobs.filter((j) => {
+    const matchesStatus = filterStatus === "all" || j.status === filterStatus;
+    const titleMatch = (j.clip_title || "").toLowerCase().includes(searchQuery.toLowerCase());
+    return matchesStatus && titleMatch;
+  });
+
+  const handleTriggerPublishNow = async (jobId: number) => {
+    setPublishingId(jobId);
     try {
-      const jobsRes = await fetch(`${API_BASE}/publish-jobs`);
-      const channelsRes = await fetch(`${API_BASE}/channels`);
-      const projectsRes = await fetch(`${API_BASE}/projects`);
-
-      if (jobsRes.ok && channelsRes.ok && projectsRes.ok) {
-        const jobsData: PublishJob[] = await jobsRes.json();
-        const channelsData: Channel[] = await channelsRes.json();
-        const projectsData: Project[] = await projectsRes.json();
-
-        // Map channels
-        const channelMap: Record<number, Channel> = {};
-        channelsData.forEach(c => { channelMap[c.id] = c; });
-        setChannels(channelMap);
-
-        // Map projects
-        const projectMap: Record<number, Project> = {};
-        projectsData.forEach(p => { projectMap[p.id] = p; });
-        setProjects(projectMap);
-
-        // Fetch clip details for all jobs
-        const clipMap: Record<number, Clip> = {};
-        for (const job of jobsData) {
-          if (!clipMap[job.clip_id]) {
-            const clipRes = await fetch(`${API_BASE}/clips/${job.clip_id}`);
-            if (clipRes.ok) {
-              const clipData: Clip = await clipRes.json();
-              clipMap[job.clip_id] = clipData;
-            }
-          }
-        }
-        setClips(clipMap);
-        setJobs(jobsData);
-      }
-    } catch (err) {
-      console.error('Error fetching publishing status data:', err);
+      setStatusMsg("Triggering immediate publishing to social platform...");
+      await publishNow(jobId);
+      setStatusMsg("Publishing job dispatched!");
+    } catch (err: any) {
+      setStatusMsg(`Publish failed: ${err.message}`);
     } finally {
-      setIsLoading(false);
+      setPublishingId(null);
+      setTimeout(() => setStatusMsg(""), 4000);
     }
   };
 
-  useEffect(() => {
-    fetchData();
-    const interval = setInterval(fetchData, 8000); // refresh every 8s
-    return () => clearInterval(interval);
-  }, []);
-
-  const handleCancelJob = async (jobId: number) => {
-    if (!confirm('Are you sure you want to cancel and delete this scheduled post?')) return;
+  const handleSaveReschedule = async () => {
+    if (!editingJob || !newScheduleTime) return;
     try {
-      const res = await fetch(`${API_BASE}/publish-jobs/${jobId}`, {
-        method: 'DELETE',
-      });
-      if (res.ok) {
-        setJobs(prev => prev.filter(j => j.id !== jobId));
-      } else {
-        alert('Failed to cancel the post job.');
-      }
-    } catch (err) {
-      console.error(err);
-    }
-  };
-
-  const getStatusBadge = (status: string) => {
-    switch (status.toLowerCase()) {
-      case 'published':
-        return <span className="px-2 py-0.5 rounded text-[10px] font-bold font-mono bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">PUBLISHED</span>;
-      case 'publishing':
-        return <span className="px-2 py-0.5 rounded text-[10px] font-bold font-mono bg-amber-500/10 text-amber-400 border border-amber-500/20 animate-pulse">POSTING</span>;
-      case 'scheduled':
-        return <span className="px-2 py-0.5 rounded text-[10px] font-bold font-mono bg-blue-500/10 text-blue-400 border border-blue-500/20">SCHEDULED</span>;
-      case 'queued':
-        return <span className="px-2 py-0.5 rounded text-[10px] font-bold font-mono bg-purple-500/10 text-purple-400 border border-purple-500/20 animate-pulse">QUEUED</span>;
-      case 'failed':
-        return <span className="px-2 py-0.5 rounded text-[10px] font-bold font-mono bg-rose-500/10 text-rose-400 border border-rose-500/20">FAILED</span>;
-      default:
-        return <span className="px-2 py-0.5 rounded text-[10px] font-bold font-mono bg-muted text-muted-foreground">DRAFT</span>;
+      setStatusMsg("Updating post schedule time...");
+      await rescheduleJob({ id: editingJob.id, scheduled_time: newScheduleTime });
+      setEditingJob(null);
+      setStatusMsg("Post rescheduled successfully!");
+    } catch (err: any) {
+      setStatusMsg(`Reschedule failed: ${err.message}`);
+    } finally {
+      setTimeout(() => setStatusMsg(""), 4000);
     }
   };
 
   return (
-    <div className="flex-1 flex flex-col h-full bg-background overflow-y-auto p-8 animate-fade-in">
-      <div className="max-w-7xl mx-auto w-full space-y-8">
-        <div className="flex justify-between items-center border-b border-border pb-5">
-          <div>
-            <h2 className="text-2xl font-bold text-white tracking-tight">Social Post Status</h2>
-            <p className="text-sm text-muted-foreground mt-1">
-              Monitor the upload queue, scheduled calendar slots, and active post metrics.
-            </p>
-          </div>
-          <button 
-            onClick={fetchData}
-            className="px-4 py-2 bg-card hover:bg-muted text-white rounded-lg text-xs font-mono transition-colors border border-border"
-          >
-            REFRESH
-          </button>
+    <div className="p-6 md:p-10 space-y-8 max-w-7xl mx-auto">
+      {/* Header */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-200 pb-6">
+        <div>
+          <h1 className="text-2xl md:text-3xl font-extrabold text-slate-800 tracking-tight flex items-center gap-3">
+            <Send className="w-6 h-6 text-indigo-600" />
+            Social Post Status & Scheduler
+          </h1>
+          <p className="text-sm text-slate-500 mt-1 font-sans">
+            Monitor, reschedule, and trigger automated social media uploads for YouTube Shorts and Instagram Reels.
+          </p>
         </div>
 
-        {isLoading ? (
-          <div className="flex justify-center py-20">
-            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-accent"></div>
-          </div>
-        ) : jobs.length === 0 ? (
-          <div className="bg-card border border-border rounded-xl p-12 text-center text-muted-foreground">
-            <svg className="w-12 h-12 mx-auto mb-4 text-border" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />
-            </svg>
-            <p className="text-sm">No publishing jobs have been scheduled or queued yet.</p>
-            <p className="text-xs mt-1 text-muted-foreground/60">Generate clips and schedule them from your project dashboard.</p>
-          </div>
-        ) : (
-          <div className="bg-card border border-border rounded-xl overflow-hidden shadow-xl">
+        {statusMsg && <span className="text-xs font-mono text-indigo-600 animate-pulse">{statusMsg}</span>}
+      </div>
+
+      {/* Filter Strip & Search */}
+      <div className="flex flex-col sm:flex-row items-center justify-between gap-4 bg-slate-50 border border-slate-200 p-3 rounded-2xl">
+        <div className="flex items-center gap-1.5 overflow-x-auto w-full sm:w-auto">
+          {["all", "scheduled", "queued", "publishing", "published", "failed"].map((st) => (
+            <button
+              key={st}
+              onClick={() => setFilterStatus(st)}
+              className={`px-3 py-1.5 rounded-xl text-xs font-mono font-medium uppercase tracking-wider transition-all ${
+                filterStatus === st
+                  ? "bg-indigo-600 text-white shadow-sm"
+                  : "text-slate-600 hover:text-slate-900 hover:bg-slate-100"
+              }`}
+            >
+              {st}
+            </button>
+          ))}
+        </div>
+
+        <Input
+          placeholder="Filter by title..."
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          leftIcon={<Search className="w-4 h-4 text-slate-400" />}
+          className="w-full sm:w-64"
+        />
+      </div>
+
+      {/* Posts Data Table */}
+      <Card className="bg-white border border-slate-200">
+        <CardContent className="p-0 overflow-x-auto">
+          {isLoading ? (
+            <div className="p-8 text-center text-xs font-mono text-slate-400">Loading social post queue...</div>
+          ) : filteredJobs.length === 0 ? (
+            <div className="p-12 text-center text-slate-400 space-y-2 font-mono text-xs">
+              <Send className="w-8 h-8 mx-auto text-slate-350" />
+              <p>No matching post jobs found.</p>
+            </div>
+          ) : (
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-border bg-muted/40 font-mono text-[10px] uppercase text-muted-foreground tracking-wider">
-                  <th className="px-6 py-4">Clip Info</th>
-                  <th className="px-6 py-4">Channel</th>
-                  <th className="px-6 py-4">Schedule Time</th>
-                  <th className="px-6 py-4">Status</th>
-                  <th className="px-6 py-4 text-right">Action</th>
+                <tr className="border-b border-slate-200 text-[10px] font-mono uppercase tracking-wider text-slate-450 bg-slate-50">
+                  <th className="p-4 pl-6">Clip Title</th>
+                  <th className="p-4">Platform Channel</th>
+                  <th className="p-4">Status</th>
+                  <th className="p-4">Scheduled / Published</th>
+                  <th className="p-4 text-right pr-6">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border/60 text-sm">
-                {jobs.map((job) => {
-                  const clip = clips[job.clip_id];
-                  const project = clip ? projects[clip.project_id] : null;
-                  const channel = channels[job.channel_id];
-                  
+              <tbody className="divide-y divide-slate-200 text-xs font-sans">
+                {filteredJobs.map((job) => {
+                  const channel = channelMap.get(job.channel_id);
+                  const isProcessing = publishingId === job.id;
+
                   return (
-                    <tr key={job.id} className="hover:bg-muted/10 transition-colors">
-                      {/* Clip Name */}
-                      <td className="px-6 py-4">
-                        <div className="font-semibold text-white">
-                          {clip ? clip.title : `Clip #${job.clip_id}`}
-                        </div>
-                        {project && (
-                          <div className="text-xs text-muted-foreground mt-0.5">
-                            Project: <Link href={`/projects/${project.id}`} className="hover:text-accent-blue underline">{project.name}</Link>
-                          </div>
-                        )}
+                    <tr key={job.id} className="hover:bg-slate-50/50 transition-colors">
+                      <td className="p-4 pl-6 font-medium text-slate-800 max-w-xs truncate">
+                        {job.clip_title || `Clip #${job.clip_id}`}
                       </td>
 
-                      {/* Channel */}
-                      <td className="px-6 py-4 font-mono text-xs">
-                        {channel ? (
-                          <div className="flex flex-col">
-                            <span className="text-white font-medium">{channel.name}</span>
-                            <span className="text-[10px] text-muted-foreground uppercase">{channel.platform}</span>
-                          </div>
-                        ) : (
-                          <span className="text-muted-foreground">Unknown Channel</span>
-                        )}
+                      <td className="p-4">
+                        <span className="font-mono text-indigo-600 font-bold uppercase">
+                          {channel?.platform || "Social"}
+                        </span>
+                        <span className="text-slate-500 block text-[10px]">{channel?.name || "Default Account"}</span>
                       </td>
 
-                      {/* Schedule/Publish Time */}
-                      <td className="px-6 py-4 font-mono text-xs text-muted-foreground">
-                        {job.status === 'published' && job.published_time ? (
-                          <div className="flex flex-col text-emerald-400">
-                            <span>Published At:</span>
-                            <span>{new Date(job.published_time + 'Z').toLocaleString()}</span>
-                          </div>
-                        ) : job.scheduled_time ? (
-                          new Date(job.scheduled_time + 'Z').toLocaleString()
-                        ) : (
-                          'Immediate'
-                        )}
+                      <td className="p-4">
+                        <Badge
+                          variant={
+                            job.status === "published"
+                              ? "success"
+                              : job.status === "scheduled" || job.status === "queued"
+                              ? "info"
+                              : job.status === "publishing"
+                              ? "warning"
+                              : "error"
+                          }
+                          size="sm"
+                        >
+                          {job.status}
+                        </Badge>
                       </td>
 
-                      {/* Status & Error */}
-                      <td className="px-6 py-4">
-                        <div className="flex flex-col items-start gap-1">
-                          {getStatusBadge(job.status)}
-                          {job.error_message && (
-                            <span className="text-[10px] text-rose-400 font-mono max-w-[250px] truncate" title={job.error_message}>
-                              Err: {job.error_message}
-                            </span>
-                          )}
-                        </div>
+                      <td className="p-4 font-mono text-slate-500 text-[11px]">
+                        {job.published_time
+                          ? `Published: ${new Date(job.published_time).toLocaleString()}`
+                          : job.scheduled_time
+                          ? `Scheduled: ${new Date(job.scheduled_time).toLocaleString()}`
+                          : "Immediate Queue"}
                       </td>
 
-                      {/* Actions */}
-                      <td className="px-6 py-4 text-right">
-                        {job.status === 'published' && job.platform_post_url ? (
+                      <td className="p-4 text-right pr-6 space-x-2">
+                        {job.platform_post_url && (
                           <a
                             href={job.platform_post_url}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-accent-blue/15 hover:bg-accent-blue/25 text-accent-blue text-xs font-semibold rounded-md border border-accent-blue/20 transition-colors"
+                            className="inline-flex items-center gap-1 text-indigo-600 hover:text-indigo-800 font-medium mr-2"
                           >
-                            View Post
-                            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
-                            </svg>
+                            <ExternalLink className="w-3.5 h-3.5" /> View
                           </a>
-                        ) : ['scheduled', 'failed', 'draft'].includes(job.status.toLowerCase()) ? (
-                          <button
-                            onClick={() => handleCancelJob(job.id)}
-                            className="px-3 py-1.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/20 text-xs font-semibold rounded-md transition-colors"
-                          >
-                            Cancel
-                          </button>
-                        ) : (
-                          <span className="text-xs text-muted-foreground">-</span>
                         )}
+
+                        {job.status !== "published" && (
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            isLoading={isProcessing}
+                            onClick={() => handleTriggerPublishNow(job.id)}
+                          >
+                            Publish Now
+                          </Button>
+                        )}
+
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => cancelJob(job.id)}
+                          className="hover:text-rose-600 hover:bg-rose-50 px-2"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </Button>
                       </td>
                     </tr>
                   );
                 })}
               </tbody>
             </table>
-          </div>
-        )}
-      </div>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }

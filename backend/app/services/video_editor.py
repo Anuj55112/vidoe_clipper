@@ -32,8 +32,9 @@ class VideoEditor:
         if text:
             # Add drawtext filter to draw thumbnail hook title
             # Montserrat/Impact or Arial is standard
+            safe_text = text.replace('\\', '\\\\').replace("'", "\\\'").replace(':', '\\:').replace('%', '\\%')
             drawtext_filter = (
-                f"drawtext=text='{text}':fontcolor=white:fontsize=48:"
+                f"drawtext=text='{safe_text}':fontcolor=white:fontsize=48:"
                 f"box=1:boxcolor=black@0.6:boxborderw=10:x=(w-text_w)/2:y=(h-text_h)/2"
             )
             cmd.extend(["-vf", drawtext_filter])
@@ -172,6 +173,7 @@ class VideoEditor:
                     normalize_audio=normalize_audio,
                     voice_enhance=voice_enhance,
                     background_music=background_music,
+                    bypass_copyright=bypass_copyright,
                     progress_callback=progress_callback
                 )
             raise RuntimeError(f"FFmpeg render failed: {result.stderr}")

@@ -38,6 +38,10 @@ class AppConfig:
         return self.get_setting("gemini_api_key", os.getenv("GEMINI_API_KEY", ""))
 
     @property
+    def gemini_api_key_secondary(self) -> Optional[str]:
+        return self.get_setting("gemini_api_key_secondary", os.getenv("GEMINI_API_KEY_SECONDARY", ""))
+
+    @property
     def openrouter_api_key(self) -> Optional[str]:
         return self.get_setting("openrouter_api_key", os.getenv("OPENROUTER_API_KEY", ""))
 
@@ -75,3 +79,19 @@ class AppConfig:
     def transcription_language(self) -> str:
         # Can be 'auto', 'en', 'hi', 'ur', etc.
         return self.get_setting("transcription_language", "auto")
+
+    @property
+    def only_best_viral_clips(self) -> bool:
+        return self.get_setting("only_best_viral_clips", "true").lower() == "true"
+
+    @property
+    def max_clips_per_project(self) -> int:
+        return int(self.get_setting("max_clips_per_project", "5"))
+
+    @property
+    def min_virality_score(self) -> float:
+        return float(self.get_setting("min_virality_score", "88.0"))
+
+    @property
+    def pause_until_time(self) -> str:
+        return self.get_setting("pause_until_time", "")

@@ -23,6 +23,12 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BACKEND_DIR="$SCRIPT_DIR/backend"
 FRONTEND_DIR="$SCRIPT_DIR/frontend"
 
+# Prevent macOS from sleeping while ScrollStop AI servers are running
+if command -v caffeinate &> /dev/null; then
+    echo "☕ macOS Caffeinate active: Preventing system sleep while servers are running..."
+    caffeinate -i -s -w $$ &
+fi
+
 echo "========================================================"
 echo "             SCROLLSTOP AI LOCAL STUDIO                 "
 echo "========================================================"
@@ -49,7 +55,7 @@ fi
 # Start FastAPI Backend
 echo "🚀 Starting FastAPI Backend (http://127.0.0.1:8000)..."
 cd "$BACKEND_DIR" || exit
-./venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 &
+./venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload &
 BACKEND_PID=$!
 
 # Wait 2 seconds for backend to initialize database & start worker thread

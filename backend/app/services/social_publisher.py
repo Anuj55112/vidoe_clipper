@@ -57,9 +57,9 @@ class InstagramPublisher(PlatformPublisher):
                 "access_token": access_token
             }
             
-            max_attempts = 15
+            max_attempts = 30
             for attempt in range(max_attempts):
-                time.sleep(10)
+                time.sleep(3)
                 status_res = requests.get(status_url, params=params)
                 if status_res.status_code != 200:
                     print(f"Warning: Failed to poll container status: {status_res.text}")
@@ -132,8 +132,14 @@ class YouTubePublisher(PlatformPublisher):
             # Refresh token to generate active access token
             creds.refresh(Request())
             
-            # 2. Build YouTube Service
-            youtube = build("youtube", "v3", credentials=creds)
+            # 2. Build YouTube Service with custom timeout to prevent socket read timeouts
+            import httplib2
+            import google_auth_httplib2
+            http = httplib2.Http(timeout=240) # 4 minutes timeout per chunk/request
+            http.follow_redirects = False
+            authorized_http = google_auth_httplib2.AuthorizedHttp(creds, http=http)
+            authorized_http.follow_redirects = False
+            youtube = build("youtube", "v3", http=authorized_http)
 
             # 3. Create Video Metadata
             # YouTube Shorts uses standard video upload.

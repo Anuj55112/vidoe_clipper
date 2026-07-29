@@ -1,19 +1,24 @@
 @import "tailwindcss";
 
 :root {
-  --background: #060608;
-  --foreground: #fafafa;
-  --card: #0c0b10;
-  --card-border: #1f1d29;
-  --muted: #161520;
-  --muted-foreground: #9a98a6;
-  --accent: #8b5cf6;
-  --accent-glow: rgba(139, 92, 246, 0.15);
-  --accent-blue: #3b82f6;
-  --accent-blue-glow: rgba(59, 130, 246, 0.15);
-  --border: #1e1b2e;
-  --input: #12101b;
-  --ring: #7c3aed;
+  --background: #f8fafc;
+  --foreground: #0f172a;
+  --card: #ffffff;
+  --card-border: rgba(0, 0, 0, 0.06);
+  --muted: #f1f5f9;
+  --muted-foreground: #475569;
+  
+  /* Rich Violet Accents */
+  --accent: #6d28d9;
+  --accent-glow: rgba(109, 40, 217, 0.08);
+  
+  /* Neon Cyan Accents */
+  --accent-cyan: #0891b2;
+  --accent-cyan-glow: rgba(8, 145, 178, 0.08);
+  
+  --border: rgba(0, 0, 0, 0.08);
+  --input: #ffffff;
+  --ring: #6d28d9;
   
   --radius: 0.75rem;
 }
@@ -26,7 +31,7 @@
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
   --color-accent: var(--accent);
-  --color-accent-blue: var(--accent-blue);
+  --color-accent-cyan: var(--accent-cyan);
   --color-border: var(--border);
   --color-input: var(--input);
   
@@ -44,49 +49,65 @@ body {
 
 /* Custom Scrollbar */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
 }
 ::-webkit-scrollbar-track {
   background: var(--background);
 }
 ::-webkit-scrollbar-thumb {
-  background: var(--muted);
+  background: rgba(0, 0, 0, 0.1);
   border-radius: 4px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--card-border);
+  background: rgba(0, 0, 0, 0.2);
 }
 
-/* Glassmorphism utility */
-.glass {
-  background: rgba(12, 11, 16, 0.7);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid var(--card-border);
+/* Cinematic Glass Overlay */
+.glass-overlay {
+  background: rgba(255, 255, 255, 0.85);
+  backdrop-filter: blur(20px) saturate(190%);
+  -webkit-backdrop-filter: blur(20px) saturate(190%);
+  border: 1px solid rgba(0, 0, 0, 0.06);
 }
 
-/* Glow effects */
-.glow-purple {
-  box-shadow: 0 0 40px -10px rgba(139, 92, 246, 0.2);
+/* Cyber Glow Accents */
+.glow-violet {
+  box-shadow: 0 10px 30px -10px rgba(109, 40, 217, 0.15);
 }
-.glow-blue {
-  box-shadow: 0 0 40px -10px rgba(59, 130, 246, 0.2);
+.glow-cyan {
+  box-shadow: 0 10px 30px -10px rgba(8, 145, 178, 0.15);
 }
-.glow-text {
-  text-shadow: 0 0 20px rgba(139, 92, 246, 0.5);
+.glow-border-active {
+  border-color: rgba(109, 40, 217, 0.4) !important;
+  box-shadow: 0 0 15px -3px rgba(109, 40, 217, 0.15);
 }
 
-/* Linear Gradient Border */
-.gradient-border {
-  position: relative;
-  border-radius: var(--radius);
-  background: linear-gradient(135deg, var(--card-border) 0%, var(--border) 100%);
-  padding: 1px;
+/* Shimmer Progress Effect */
+@keyframes progress-shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
 }
-.gradient-border-content {
-  background: var(--card);
-  border-radius: calc(var(--radius) - 1px);
-  height: 100%;
-  width: 100%;
+
+.shimmer-progress {
+  background: linear-gradient(
+    90deg,
+    var(--accent) 0%,
+    var(--accent-cyan) 50%,
+    var(--accent) 100%
+  );
+  background-size: 200% auto;
+  animation: progress-shimmer 2.5s linear infinite;
+}
+
+/* Cinematic grid background */
+.grid-bg {
+  background-image: 
+    linear-gradient(rgba(0, 0, 0, 0.02) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0, 0, 0, 0.02) 1px, transparent 1px);
+  background-size: 40px 40px;
 }

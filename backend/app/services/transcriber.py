@@ -4,6 +4,18 @@ from pathlib import Path
 from typing import Dict, Any, List
 from openai import OpenAI
 
+_whisper_model_cache: dict = {}
+
+def _get_cached_whisper_model(model_name: str, device: str):
+    key = (model_name, device)
+    if key not in _whisper_model_cache:
+        import whisper
+        print(f"Loading Whisper model '{model_name}' on '{device}' (first time — will be cached)...")
+        _whisper_model_cache[key] = whisper.load_model(model_name, device=device)
+    else:
+        print(f"Using cached Whisper model '{model_name}' on '{device}'.")
+    return _whisper_model_cache[key]
+
 class VideoTranscriber:
     @staticmethod
     def transcribe_local(audio_path: Path, model_name: str = "base", language: str = None) -> Dict[str, Any]:
@@ -33,8 +45,7 @@ class VideoTranscriber:
         if torch.cuda.is_available():
             device = "cuda"
 
-        print(f"Loading local Whisper model '{model_name}' on device '{device}'...")
-        model = whisper.load_model(model_name, device=device)
+        model = _get_cached_whisper_model(model_name, device)
         
         print(f"Transcribing audio file locally (language={language})...")
         kwargs = {"word_timestamps": True}
@@ -107,33 +118,43 @@ class VideoTranscriber:
             "segments": []
         }
         
+        # Helper to safely access fields from both dict and Pydantic model objects
+        def _get_field(obj, field, default=None):
+            """Resolve a field from a dict or Pydantic/dataclass object."""
+            if isinstance(obj, dict):
+                return obj.get(field, default)
+            return getattr(obj, field, default)
+
         # Map response segments
-        if hasattr(response, "segments"):
+        if hasattr(response, "segments") and response.segments:
             for seg in response.segments:
                 segment_dict = {
-                    "id": seg.get("id"),
-                    "start": seg.get("start"),
-                    "end": seg.get("end"),
-                    "text": seg.get("text"),
+                    "id": _get_field(seg, "id"),
+                    "start": _get_field(seg, "start"),
+                    "end": _get_field(seg, "end"),
+                    "text": _get_field(seg, "text"),
                     "words": []
                 }
                 result["segments"].append(segment_dict)
                 
         # Map response words to their respective segments
-        if hasattr(response, "words"):
+        if hasattr(response, "words") and response.words:
             words = response.words
             for segment in result["segments"]:
                 seg_start = segment["start"]
                 seg_end = segment["end"]
                 # Filter words that fall into this segment
-                seg_words = [
-                    {
-                        "word": w.get("word"),
-                        "start": w.get("start"),
-                        "end": w.get("end")
-                    }
-                    for w in words if w.get("start") >= seg_start and w.get("end") <= seg_end + 0.1
-                ]
+                seg_words = []
+                for w in words:
+                    w_start = _get_field(w, "start")
+                    w_end = _get_field(w, "end")
+                    if w_start is not None and w_end is not None:
+                        if w_start >= seg_start and w_end <= seg_end + 0.1:
+                            seg_words.append({
+                                "word": _get_field(w, "word"),
+                                "start": w_start,
+                                "end": w_end
+                            })
                 segment["words"] = seg_words
                 
         return result

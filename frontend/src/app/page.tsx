@@ -1,526 +1,534 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import Link from "next/link";
+import { motion } from "framer-motion";
+import {
+  Video,
+  Upload,
+  Play,
+  Trash2,
+  Sparkles,
+  Layers,
+  CheckCircle2,
+  Clock,
+  AlertCircle,
+  FileVideo,
+  ArrowRight,
+  TrendingUp,
+} from "lucide-react";
+import { useProjects, useCampaigns, usePublishJobs, useHealth } from "@/hooks";
+import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import { ProgressBar } from "@/components/ui/progress-bar";
+import { Skeleton } from "@/components/ui/skeleton";
 
-const API_BASE = "http://localhost:8000/api";
+export default function DashboardPage() {
+  const {
+    data: projects = [],
+    isLoading: isLoadingProjects,
+    createProject,
+    isCreating,
+    uploadVideo,
+    isUploading,
+    generateClips,
+    deleteProject,
+  } = useProjects();
 
-interface Project {
-  id: number;
-  name: string;
-  source_type: string;
-  source_path_or_url: string;
-  status: string;
-  created_at: string;
-  campaign_id?: number;
-}
+  const { data: campaigns = [] } = useCampaigns();
+  const { jobs = [] } = usePublishJobs();
+  const { data: health } = useHealth();
 
-interface Campaign {
-  id: number;
-  name: string;
-}
-
-interface QueueStatus {
-  id: number;
-  project_id: number;
-  status: string;
-  progress: number;
-  current_step: string;
-  error_message?: string;
-  updated_at: string;
-}
-
-export default function Dashboard() {
-  const [activeTab, setActiveTab] = useState<"youtube" | "local">("youtube");
+  const [ingestTab, setIngestTab] = useState<"youtube" | "local">("youtube");
   const [youtubeUrl, setYoutubeUrl] = useState("");
-  const [localFile, setLocalFile] = useState<File | null>(null);
   const [projectName, setProjectName] = useState("");
-  const [selectedCampaignId, setSelectedCampaignId] = useState<number | "">("");
-  
-  // App lists
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [campaigns, setCampaigns] = useState<Campaign[]>([]);
-  const [activeQueues, setActiveQueues] = useState<any[]>([]);
-  
-  // Loading & statuses
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [selectedCampaignId, setSelectedCampaignId] = useState<number | undefined>();
+  const [localFile, setLocalFile] = useState<File | null>(null);
   const [statusMessage, setStatusMessage] = useState("");
-  
-  // Fetch initial data
-  const fetchData = async () => {
-    try {
-      const projRes = await fetch(`${API_BASE}/projects`);
-      if (projRes.ok) {
-        const projData = await projRes.json();
-        setProjects(projData);
-      }
-      
-      const campRes = await fetch(`${API_BASE}/campaigns`);
-      if (campRes.ok) {
-        const campData = await campRes.json();
-        setCampaigns(campData);
-      }
-    } catch (err) {
-      console.error("Error fetching data:", err);
-    }
-  };
 
-  useEffect(() => {
-    fetchData();
-    // Poll projects and active queue status
-    const interval = setInterval(() => {
-      fetchData();
-      checkActiveQueue();
-    }, 2000);
-    return () => clearInterval(interval);
-  }, []);
-
-  // Check if any project is currently processing and fetch its queue progress
-  const checkActiveQueue = async () => {
-    try {
-      const response = await fetch(`${API_BASE}/projects`);
-      if (response.ok) {
-        const data = await response.json();
-        const actives = data.filter((p: Project) => p.status === "processing" || p.status === "pending");
-        
-        if (actives.length > 0) {
-          const fetchedQueues = [];
-          for (const active of actives) {
-            const queueRes = await fetch(`${API_BASE}/projects/${active.id}/queue`);
-            if (queueRes.ok) {
-              const queueData = await queueRes.json();
-              fetchedQueues.push(queueData);
-            }
-          }
-          setActiveQueues(fetchedQueues);
-          return;
-        }
-      }
-      setActiveQueues([]);
-    } catch (err) {
-      console.error("Error checking queue:", err);
-    }
-  };
-
-  const handleYoutubeSubmit = async (e: React.FormEvent) => {
+  const handleIngest = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!youtubeUrl.trim()) return;
-    
-    setIsSubmitting(true);
-    setStatusMessage("Creating project...");
-    
+    setStatusMessage("");
+
     try {
-      // 1. Create project
-      const name = projectName.trim() || `YouTube Clip_${new Date().toLocaleTimeString()}`;
-      const createRes = await fetch(`${API_BASE}/projects`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: name,
+      if (ingestTab === "youtube") {
+        if (!youtubeUrl) return;
+        const name = projectName || "YouTube Stream Ingest";
+        setStatusMessage("Initializing YouTube ingest pipeline...");
+        const newProj = await createProject({
+          name,
           source_type: "youtube",
           source_path_or_url: youtubeUrl,
-          campaign_id: selectedCampaignId ? Number(selectedCampaignId) : null
-        })
-      });
-      
-      if (!createRes.ok) throw new Error("Failed to create project");
-      const project = await createRes.json();
-      
-      // 2. Trigger generation
-      setStatusMessage("Starting processing job...");
-      const genRes = await fetch(`${API_BASE}/projects/${project.id}/generate`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          campaign_id: selectedCampaignId ? Number(selectedCampaignId) : null
-        })
-      });
-      
-      if (!genRes.ok) throw new Error("Failed to start generation");
-      
-      setYoutubeUrl("");
-      setProjectName("");
-      setSelectedCampaignId("");
-      fetchData();
-      checkActiveQueue();
-      setStatusMessage("");
+          campaign_id: selectedCampaignId || null,
+        });
+        setYoutubeUrl("");
+        setProjectName("");
+        setStatusMessage("Project created! Downloading & processing in background.");
+        
+        // Trigger background processing pipeline immediately
+        await generateClips({ id: newProj.id, campaign_id: selectedCampaignId || null });
+      } else {
+        if (!localFile) return;
+        const name = projectName || localFile.name.replace(/\.[^/.]+$/, "");
+        setStatusMessage("Uploading video file to server...");
+        const newProj = await uploadVideo({ name, file: localFile });
+        setLocalFile(null);
+        setProjectName("");
+        setStatusMessage("Video uploaded! Added to pipeline queue.");
+
+        // Trigger background processing pipeline immediately
+        await generateClips({ id: newProj.id, campaign_id: selectedCampaignId || null });
+      }
+      setTimeout(() => setStatusMessage(""), 5000);
     } catch (err: any) {
-      setStatusMessage(`Error: ${err.message}`);
-    } finally {
-      setIsSubmitting(false);
+      setStatusMessage(`Error: ${err.message || "Failed to create project"}`);
     }
   };
 
-  const handleLocalSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!localFile || !projectName.trim()) return;
-    
-    setIsSubmitting(true);
-    setUploadProgress(0);
-    setStatusMessage("Uploading local video file...");
-    
-    try {
-      const formData = new FormData();
-      formData.append("name", projectName);
-      formData.append("file", localFile);
-      if (selectedCampaignId) {
-        formData.append("campaign_id", String(selectedCampaignId));
-      }
-      
-      // We will perform a fetch upload but since it is local host it is extremely fast.
-      const uploadRes = await fetch(`${API_BASE}/projects/upload-video`, {
-        method: "POST",
-        body: formData
-      });
-      
-      if (!uploadRes.ok) throw new Error("Failed to upload video");
-      const project = await uploadRes.json();
-      
-      // Trigger generation
-      setStatusMessage("Starting clip generation pipeline...");
-      const genRes = await fetch(`${API_BASE}/projects/${project.id}/generate`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" }
-      });
-      
-      if (!genRes.ok) throw new Error("Failed to start generation");
-      
-      setLocalFile(null);
-      setProjectName("");
-      setSelectedCampaignId("");
-      fetchData();
-      checkActiveQueue();
-      setStatusMessage("");
-    } catch (err: any) {
-      setStatusMessage(`Error: ${err.message}`);
-    } finally {
-      setIsSubmitting(false);
-      setUploadProgress(null);
-    }
-  };
+  const activeProcessingProject = projects.find(
+    (p) => p.status === "processing" || p.status === "pending"
+  );
 
-  const handleDeleteProject = async (id: number, e: React.MouseEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    if (!confirm("Are you sure you want to delete this project? All exported clips and metadata files will be permanently removed.")) return;
-    
-    try {
-      const res = await fetch(`${API_BASE}/projects/${id}`, { method: "DELETE" });
-      if (res.ok) {
-        fetchData();
+  const activeQueueItem = activeProcessingProject?.queue_items?.length
+    ? [...activeProcessingProject.queue_items].sort((a: any, b: any) => b.id - a.id)[0]
+    : null;
+
+  const overallProgress = activeQueueItem ? activeQueueItem.progress : 0;
+
+  const getStepStatus = (stepIndex: number, queueItem: any) => {
+    if (!queueItem) return "idle";
+    const { status, progress, current_step = "" } = queueItem;
+    const stepName = current_step.toLowerCase();
+
+    if (status === "failed") return "failed";
+
+    if (stepIndex === 1) {
+      if (progress > 90.0 || status === "completed" || (!stepName.includes("download") && progress > 5)) {
+        return "completed";
       }
-    } catch (err) {
-      console.error(err);
+      if (status === "processing" || stepName.includes("download") || stepName.includes("initializing")) {
+        return "processing";
+      }
+      return "idle";
     }
+    
+    if (stepIndex === 2) {
+      if (progress > 45.0 || status === "completed") {
+        return "completed";
+      }
+      if (stepName.includes("transcrib") || stepName.includes("audio") || stepName.includes("vocal") || (progress >= 30.0 && progress <= 45.0)) {
+        return "processing";
+      }
+      return "idle";
+    }
+
+    if (stepIndex === 3) {
+      if (progress > 70.0 || status === "completed") {
+        return "completed";
+      }
+      if (stepName.includes("scene") || stepName.includes("hook") || stepName.includes("analyz") || stepName.includes("face") || (progress > 45.0 && progress <= 70.0)) {
+        return "processing";
+      }
+      return "idle";
+    }
+
+    if (stepIndex === 4) {
+      if (status === "completed" || progress === 100.0) {
+        return "completed";
+      }
+      if (stepName.includes("render") || (progress >= 75.0 && progress < 100.0)) {
+        return "processing";
+      }
+      return "idle";
+    }
+
+    return "idle";
   };
 
   return (
-    <div className="flex-1 overflow-y-auto p-8 space-y-8 max-w-7xl mx-auto w-full">
-      {/* Top Header */}
-      <div className="flex flex-col gap-1 border-b border-border pb-6">
-        <h2 className="text-3xl font-extrabold tracking-tight bg-gradient-to-r from-white via-slate-200 to-muted-foreground bg-clip-text text-transparent">
-          ScrollStop Dashboard
-        </h2>
-        <p className="text-muted-foreground text-sm">
-          Automate local video cutting, transcription, smart reframing, and compliance briefs.
-        </p>
+    <motion.div
+      initial={{ opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.2 }}
+      className="p-6 md:p-10 space-y-10 max-w-7xl mx-auto z-10 relative"
+    >
+      {/* Header Banner */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-200 pb-6">
+        <div>
+          <h1 className="text-2xl md:text-3xl font-extrabold text-slate-800 tracking-tight flex items-center gap-3">
+            Clip Mission Control
+            <Badge variant="success" size="sm" className="bg-emerald-50 text-emerald-700 border-emerald-200">
+              Studio Live
+            </Badge>
+          </h1>
+          <p className="text-sm text-slate-500 mt-1 font-sans">
+            AI-powered short-form clipping, face tracking, and campaign brief compliance engine.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-3">
+          <Link href="/campaigns">
+            <Button variant="outline" size="sm" leftIcon={<Layers className="w-3.5 h-3.5" />}>
+              Campaign Rules ({campaigns.length})
+            </Button>
+          </Link>
+          <Link href="/posts">
+            <Button variant="primary" size="sm" leftIcon={<TrendingUp className="w-3.5 h-3.5" />}>
+              Scheduled Posts ({jobs.length})
+            </Button>
+          </Link>
+        </div>
       </div>
 
+      {/* System Metrics Strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {[
+          { label: "Total Projects", val: projects.length, icon: FileVideo, color: "text-indigo-600 bg-indigo-50 border-indigo-100" },
+          { label: "Total Clips Exported", val: projects.reduce((acc, p) => acc + (p.clips?.length || 0), 0), icon: Sparkles, color: "text-purple-600 bg-purple-50 border-purple-100" },
+          { label: "Active Ingest Tasks", val: health?.queue?.total_active || 0, icon: Clock, color: "text-amber-600 bg-amber-50 border-amber-100" },
+          { label: "GPU Accelerator", val: health?.gpu_detail || "Metal GPU", icon: CheckCircle2, color: "text-emerald-600 bg-emerald-50 border-emerald-100" }
+        ].map((card, i) => {
+          const Icon = card.icon;
+          return (
+            <motion.div
+              key={i}
+              whileHover={{ y: -3 }}
+              transition={{ duration: 0.15 }}
+            >
+              <Card className="bg-white border border-slate-200 hover:border-slate-300 hover:shadow-md transition-all">
+                <CardContent className="p-5 flex items-center justify-between">
+                  <div>
+                    <p className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-400">{card.label}</p>
+                    <h3 className="text-xl font-bold text-slate-800 font-mono mt-1">{card.val}</h3>
+                  </div>
+                  <div className={`w-9 h-9 rounded-xl flex items-center justify-center border ${card.color}`}>
+                    <Icon className="w-4 h-4" />
+                  </div>
+                </CardContent>
+              </Card>
+            </motion.div>
+          );
+        })}
+      </div>
+
+      {/* Main Grid Section: Ingest Form & Processing Monitor */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        {/* Left Column (Col-span 2) */}
-        <div className="lg:col-span-2 space-y-8">
-          {/* Large Ingestion Card */}
-          <div className="bg-card border border-card-border rounded-xl p-6 glow-purple">
-            <h3 className="text-lg font-semibold mb-4 flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-accent animate-pulse"></span>
-              Create New Clipping Project
-            </h3>
-            
-            {/* Tab Header */}
-            <div className="flex bg-muted p-1 rounded-lg mb-6 w-fit">
+        {/* Ingest Form (2 Columns) */}
+        <Card className="lg:col-span-2 bg-white border border-slate-200">
+          <CardHeader className="flex flex-row items-center justify-between">
+            <div>
+              <CardTitle className="text-slate-800">Ingest Pipeline</CardTitle>
+              <CardDescription className="text-slate-500">
+                Provide a YouTube URL or upload a local podcast recording to generate vertical clips automatically.
+              </CardDescription>
+            </div>
+            {/* Ingest Tab Switcher */}
+            <div className="flex bg-slate-100 p-1 rounded-lg border border-slate-200 text-xs shrink-0">
               <button
-                onClick={() => setActiveTab("youtube")}
-                className={`px-4 py-1.5 rounded-md text-xs font-semibold transition-all duration-200 ${
-                  activeTab === "youtube" ? "bg-background text-white shadow-sm" : "text-muted-foreground hover:text-white"
+                onClick={() => setIngestTab("youtube")}
+                className={`px-3 py-1.5 rounded-md font-medium transition-all ${
+                  ingestTab === "youtube" ? "bg-indigo-600 text-white shadow-sm" : "text-slate-600 hover:text-slate-900"
                 }`}
               >
                 YouTube URL
               </button>
               <button
-                onClick={() => setActiveTab("local")}
-                className={`px-4 py-1.5 rounded-md text-xs font-semibold transition-all duration-200 ${
-                  activeTab === "local" ? "bg-background text-white shadow-sm" : "text-muted-foreground hover:text-white"
+                onClick={() => setIngestTab("local")}
+                className={`px-3 py-1.5 rounded-md font-medium transition-all ${
+                  ingestTab === "local" ? "bg-indigo-600 text-white shadow-sm" : "text-slate-600 hover:text-slate-900"
                 }`}
               >
                 Local Video File
               </button>
             </div>
+          </CardHeader>
 
-            {/* Ingestion Forms */}
-            {activeTab === "youtube" ? (
-              <form onSubmit={handleYoutubeSubmit} className="space-y-4">
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="space-y-1.5">
-                    <label className="text-xs text-muted-foreground font-medium">PROJECT NAME (OPTIONAL)</label>
-                    <input
-                      type="text"
-                      placeholder="e.g. Hormozi Podcast Ep. 45"
-                      value={projectName}
-                      onChange={(e) => setProjectName(e.target.value)}
-                      className="w-full bg-input border border-border rounded-lg px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-ring text-white placeholder-muted-foreground"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="text-xs text-muted-foreground font-medium">CAMPAIGN MODE (OPTIONAL)</label>
-                    <select
-                      value={selectedCampaignId}
-                      onChange={(e) => setSelectedCampaignId(e.target.value === "" ? "" : Number(e.target.value))}
-                      className="w-full bg-input border border-border rounded-lg px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-ring text-white"
-                    >
-                      <option value="">None (Standard Auto-Clipping)</option>
-                      {campaigns.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          Campaign: {c.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
+          <CardContent>
+            <form onSubmit={handleIngest} className="space-y-4">
+              {ingestTab === "youtube" ? (
+                <Input
+                  label="YouTube Stream / Podcast URL"
+                  placeholder="https://www.youtube.com/watch?v=..."
+                  value={youtubeUrl}
+                  onChange={(e) => setYoutubeUrl(e.target.value)}
+                  leftIcon={<Video className="w-4 h-4 text-slate-400" />}
+                  required
+                />
+              ) : (
                 <div className="space-y-1.5">
-                  <label className="text-xs text-muted-foreground font-medium">PASTE YOUTUBE VIDEO LINK</label>
-                  <input
-                    type="url"
-                    placeholder="https://www.youtube.com/watch?v=..."
-                    value={youtubeUrl}
-                    onChange={(e) => setYoutubeUrl(e.target.value)}
-                    required
-                    className="w-full bg-input border border-border rounded-lg px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-ring text-white placeholder-muted-foreground"
-                  />
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="w-full py-3 bg-gradient-to-r from-accent to-accent-blue rounded-lg text-sm font-semibold hover:opacity-90 active:scale-[0.99] transition-all text-white disabled:opacity-50 flex items-center justify-center gap-2"
-                >
-                  {isSubmitting ? (
-                    <>
-                      <svg className="animate-spin h-4 w-4 text-white" fill="none" viewBox="0 0 24 24">
-                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                        <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                      </svg>
-                      {statusMessage || "Processing..."}
-                    </>
-                  ) : (
-                    "Generate Clips (Local Execution)"
-                  )}
-                </button>
-              </form>
-            ) : (
-              <form onSubmit={handleLocalSubmit} className="space-y-4">
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="space-y-1.5">
-                    <label className="text-xs text-muted-foreground font-medium">PROJECT NAME</label>
-                    <input
-                      type="text"
-                      placeholder="e.g. Client Interview"
-                      value={projectName}
-                      onChange={(e) => setProjectName(e.target.value)}
-                      required
-                      className="w-full bg-input border border-border rounded-lg px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-ring text-white placeholder-muted-foreground"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="text-xs text-muted-foreground font-medium">CAMPAIGN BRIEF</label>
-                    <select
-                      value={selectedCampaignId}
-                      onChange={(e) => setSelectedCampaignId(e.target.value === "" ? "" : Number(e.target.value))}
-                      className="w-full bg-input border border-border rounded-lg px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-ring text-white"
-                    >
-                      <option value="">None (Standard Auto-Clipping)</option>
-                      {campaigns.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          Campaign: {c.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-xs text-muted-foreground font-medium">UPLOAD VIDEO FILE (MP4, MOV)</label>
-                  <div className="border border-dashed border-border hover:border-accent/50 rounded-lg p-8 text-center bg-input transition-colors relative flex flex-col items-center justify-center cursor-pointer">
+                  <label className="block text-xs font-mono font-medium uppercase tracking-wider text-slate-500">
+                    Upload Local MP4 / MOV Video
+                  </label>
+                  <div className="border border-dashed border-slate-200 hover:border-indigo-500/50 rounded-xl p-8 text-center bg-slate-50 hover:bg-slate-100/50 transition-all cursor-pointer relative flex flex-col items-center justify-center">
                     <input
                       type="file"
                       accept="video/*"
                       onChange={(e) => setLocalFile(e.target.files?.[0] || null)}
-                      required
                       className="absolute inset-0 opacity-0 cursor-pointer"
+                      required
                     />
-                    <svg className="w-10 h-10 text-muted-foreground mb-2" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.5">
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
-                    </svg>
-                    <span className="text-sm font-medium text-white">
-                      {localFile ? localFile.name : "Select video or drag it here"}
+                    <Upload className="w-8 h-8 text-indigo-600 mb-2" />
+                    <span className="text-xs font-semibold text-slate-700">
+                      {localFile ? localFile.name : "Click or drag & drop video file here"}
                     </span>
-                    <span className="text-xs text-muted-foreground mt-1">
-                      {localFile ? `${(localFile.size / (1024 * 1024)).toFixed(1)} MB` : "Files up to 2GB supported locally"}
-                    </span>
+                    <span className="text-[10px] text-slate-400 mt-1">Supports MP4, MOV, MKV up to 4GB</span>
                   </div>
                 </div>
+              )}
 
-                <button
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <Input
+                  label="Project Title (Optional)"
+                  placeholder="e.g. Founder Interview Ep 42"
+                  value={projectName}
+                  onChange={(e) => setProjectName(e.target.value)}
+                />
+
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-mono font-medium uppercase tracking-wider text-slate-500">
+                    Attach Campaign Brief (Optional)
+                  </label>
+                  <select
+                    value={selectedCampaignId || ""}
+                    onChange={(e) => setSelectedCampaignId(e.target.value ? Number(e.target.value) : undefined)}
+                    className="w-full bg-slate-50 text-slate-800 text-sm rounded-lg border border-slate-200 px-3.5 py-2.5 focus:outline-none focus:border-indigo-500/50"
+                  >
+                    <option value="">No Campaign Brief attached</option>
+                    {campaigns.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="pt-2 flex items-center justify-between">
+                <span className="text-xs font-mono text-indigo-600">{statusMessage}</span>
+                <Button
                   type="submit"
-                  disabled={isSubmitting}
-                  className="w-full py-3 bg-gradient-to-r from-accent to-accent-blue rounded-lg text-sm font-semibold hover:opacity-90 active:scale-[0.99] transition-all text-white disabled:opacity-50 flex items-center justify-center gap-2"
+                  variant="primary"
+                  isLoading={isCreating || isUploading}
+                  leftIcon={<Sparkles className="w-4 h-4" />}
                 >
-                  {isSubmitting ? (
-                    <>
-                      <svg className="animate-spin h-4 w-4 text-white" fill="none" viewBox="0 0 24 24">
-                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                        <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                      </svg>
-                      {statusMessage || "Uploading..."}
-                    </>
-                  ) : (
-                    "Upload and Generate Clips"
-                  )}
-                </button>
-              </form>
-            )}
-            
-            {statusMessage && !isSubmitting && (
-              <p className="mt-3 text-xs text-rose-400 font-mono text-center">{statusMessage}</p>
-            )}
-          </div>
+                  Start Automated Ingest
+                </Button>
+              </div>
+            </form>
+          </CardContent>
+        </Card>
 
-          {/* Processing Queue Status */}
-          {activeQueues.length > 0 && (
-            <div className="space-y-6">
-              {activeQueues.map((item) => {
-                const project = projects.find((p) => p.id === item.project_id) || { name: "Project" };
-                return (
-                  <div key={item.id} className="bg-card border border-card-border rounded-xl p-6 glow-blue">
-                    <div className="flex justify-between items-center mb-4">
-                      <h3 className="text-sm font-bold text-white uppercase tracking-wider font-mono">
-                        Active Queue: {project.name}
-                      </h3>
-                      <span className="px-2 py-0.5 rounded text-[10px] font-bold font-mono bg-accent-blue-glow text-accent-blue animate-pulse">
-                        {item.status.toUpperCase()}
-                      </span>
+        {/* Active Pipeline Monitor (1 Column) */}
+        <Card className="bg-white border border-slate-200">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-slate-800">
+              <Clock className="w-4 h-4 text-amber-500 animate-spin" />
+              Pipeline Activity
+            </CardTitle>
+            <CardDescription className="text-slate-500">Live status of background ingestion.</CardDescription>
+          </CardHeader>
+
+          <CardContent className="space-y-6">
+            {activeProcessingProject ? (
+              <div className="space-y-4">
+                <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
+                  <div className="flex justify-between items-start">
+                    <div>
+                      <h4 className="text-sm font-semibold text-slate-800">{activeProcessingProject.name}</h4>
+                      <p className="text-[10px] font-mono text-slate-400">ID #{activeProcessingProject.id}</p>
                     </div>
-                    
-                    <div className="space-y-4">
-                      <div>
-                        <div className="flex justify-between text-xs mb-1.5">
-                          <span className="text-white font-medium">Step: {item.current_step}</span>
-                          <span className="text-muted-foreground font-semibold">{item.progress}%</span>
-                        </div>
-                        {/* Progress bar container */}
-                        <div className="w-full bg-muted rounded-full h-2.5 overflow-hidden">
-                          <div
-                            className="bg-gradient-to-r from-accent-blue to-accent h-full transition-all duration-500 rounded-full"
-                            style={{ width: `${item.progress}%` }}
-                          ></div>
-                        </div>
-                      </div>
+                    <Badge variant="warning" size="sm">
+                      {activeProcessingProject.status}
+                    </Badge>
+                  </div>
 
-                      <div className="p-3 bg-black/40 rounded-lg border border-border">
-                        <p className="text-[11px] font-mono text-muted-foreground leading-relaxed">
-                          [System Worker] Pipeline executing locally on your CPU/GPU hardware.
-                          <br />
-                          [Queue ID: {item.id}] Starting downloads, Whisper audio analysis, speaker tracking, and ASS subtitle assembly.
-                          {item.error_message && (
-                            <span className="block text-rose-400 mt-2">Error: {item.error_message}</span>
-                          )}
-                        </p>
-                      </div>
+                  <ProgressBar 
+                    value={overallProgress} 
+                    showLabel 
+                    label={activeQueueItem?.current_step || "Overall Pipeline Progress"} 
+                  />
+
+                  <div className="space-y-1.5 pt-2 border-t border-slate-200 text-xs font-mono text-slate-600">
+                    {/* Step 1: Ingest & Download */}
+                    <div className={`flex items-center justify-between ${
+                      getStepStatus(1, activeQueueItem) === "processing" ? "font-bold text-amber-600" :
+                      getStepStatus(1, activeQueueItem) === "completed" ? "text-slate-700 font-medium" : "text-slate-400"
+                    }`}>
+                      <span>1. Ingest & Download</span>
+                      {getStepStatus(1, activeQueueItem) === "completed" && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />}
+                      {getStepStatus(1, activeQueueItem) === "processing" && <Clock className="w-3.5 h-3.5 text-amber-500 animate-spin" />}
+                      {getStepStatus(1, activeQueueItem) === "failed" && <AlertCircle className="w-3.5 h-3.5 text-rose-500" />}
+                      {getStepStatus(1, activeQueueItem) === "idle" && <span>--</span>}
+                    </div>
+
+                    {/* Step 2: Whisper Transcription */}
+                    <div className={`flex items-center justify-between ${
+                      getStepStatus(2, activeQueueItem) === "processing" ? "font-bold text-amber-600" :
+                      getStepStatus(2, activeQueueItem) === "completed" ? "text-slate-700 font-medium" : "text-slate-400"
+                    }`}>
+                      <span>2. Whisper Transcription</span>
+                      {getStepStatus(2, activeQueueItem) === "completed" && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />}
+                      {getStepStatus(2, activeQueueItem) === "processing" && <Clock className="w-3.5 h-3.5 text-amber-500 animate-spin" />}
+                      {getStepStatus(2, activeQueueItem) === "failed" && <AlertCircle className="w-3.5 h-3.5 text-rose-500" />}
+                      {getStepStatus(2, activeQueueItem) === "idle" && <span>--</span>}
+                    </div>
+
+                    {/* Step 3: Audio & Face Tracking */}
+                    <div className={`flex items-center justify-between ${
+                      getStepStatus(3, activeQueueItem) === "processing" ? "font-bold text-amber-600" :
+                      getStepStatus(3, activeQueueItem) === "completed" ? "text-slate-700 font-medium" : "text-slate-400"
+                    }`}>
+                      <span>3. Audio & Face Tracking</span>
+                      {getStepStatus(3, activeQueueItem) === "completed" && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />}
+                      {getStepStatus(3, activeQueueItem) === "processing" && <Clock className="w-3.5 h-3.5 text-amber-500 animate-spin" />}
+                      {getStepStatus(3, activeQueueItem) === "failed" && <AlertCircle className="w-3.5 h-3.5 text-rose-500" />}
+                      {getStepStatus(3, activeQueueItem) === "idle" && <span>--</span>}
+                    </div>
+
+                    {/* Step 4: 9:16 Render & Export */}
+                    <div className={`flex items-center justify-between ${
+                      getStepStatus(4, activeQueueItem) === "processing" ? "font-bold text-amber-600" :
+                      getStepStatus(4, activeQueueItem) === "completed" ? "text-slate-700 font-medium" : "text-slate-400"
+                    }`}>
+                      <span>4. 9:16 Render & Export</span>
+                      {getStepStatus(4, activeQueueItem) === "completed" && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />}
+                      {getStepStatus(4, activeQueueItem) === "processing" && <Clock className="w-3.5 h-3.5 text-amber-500 animate-spin" />}
+                      {getStepStatus(4, activeQueueItem) === "failed" && <AlertCircle className="w-3.5 h-3.5 text-rose-500" />}
+                      {getStepStatus(4, activeQueueItem) === "idle" && <span>--</span>}
                     </div>
                   </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-
-        {/* Right Column (Col-span 1) */}
-        <div className="space-y-8">
-          {/* Recent Projects List */}
-          <div className="bg-card border border-card-border rounded-xl p-6">
-            <h3 className="text-sm font-bold text-white uppercase tracking-wider font-mono mb-4">
-              Recent Projects
-            </h3>
-            
-            {projects.length === 0 ? (
-              <div className="text-center py-8 text-muted-foreground">
-                <svg className="w-8 h-8 mx-auto mb-2 text-border" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M7 4v16M17 4v16M3 8h4m10 0h4M3 12h18M3 16h4m10 0h4M4 4h16a2 2 0 012 2v12a2 2 0 01-2 2H4a2 2 0 01-2-2V6a2 2 0 012-2z" />
-                </svg>
-                <p className="text-xs">No projects created yet.</p>
+                </div>
               </div>
             ) : (
-              <div className="space-y-3 max-h-[400px] overflow-y-auto pr-1">
-                {projects.map((proj) => (
-                  <Link
-                    href={`/projects/${proj.id}`}
-                    key={proj.id}
-                    className="block p-3 rounded-lg border border-border hover:border-accent/40 bg-muted/40 hover:bg-muted/75 transition-all group relative"
-                  >
-                    <div className="flex justify-between items-start gap-2 mb-1.5">
-                      <h4 className="font-semibold text-xs text-white truncate max-w-[150px] group-hover:text-accent transition-colors">
-                        {proj.name}
-                      </h4>
-                      <span
-                        className={`text-[9px] font-mono font-bold px-1.5 py-0.5 rounded uppercase ${
-                          proj.status === "completed"
-                            ? "bg-emerald-500/10 text-emerald-400"
-                            : proj.status === "failed"
-                            ? "bg-rose-500/10 text-rose-400"
-                            : "bg-amber-500/10 text-amber-400 animate-pulse"
-                        }`}
-                      >
-                        {proj.status}
-                      </span>
-                    </div>
-
-                    <div className="flex justify-between items-center text-[10px] text-muted-foreground">
-                      <span className="truncate max-w-[140px] font-mono text-[9px]">
-                        {proj.source_type === "youtube" ? "YouTube Link" : "Local File"}
-                      </span>
-                      
-                      <button
-                        onClick={(e) => handleDeleteProject(proj.id, e)}
-                        className="opacity-0 group-hover:opacity-100 text-rose-400 hover:text-rose-300 font-bold transition-opacity px-1"
-                        title="Delete Project"
-                      >
-                        Delete
-                      </button>
-                    </div>
-                  </Link>
-                ))}
+              <div className="text-center py-8 text-slate-400 space-y-2">
+                <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto" />
+                <p className="text-xs font-mono">No active background tasks.</p>
+                <p className="text-[10px]">All queued projects have finished rendering.</p>
               </div>
             )}
-          </div>
-
-          {/* Quick Help Card */}
-          <div className="bg-muted/30 border border-card-border rounded-xl p-6 font-mono text-[11px] text-muted-foreground leading-relaxed space-y-3">
-            <h4 className="font-bold text-white">SCROLLSTOP WORKFLOW:</h4>
-            <ol className="list-decimal pl-4 space-y-1">
-              <li>Upload a video or paste YouTube URL.</li>
-              <li>Wait for audio & transcript.</li>
-              <li>AI detects viral hooks & crop windows.</li>
-              <li>MediaPipe tracks speaker coordinates.</li>
-              <li>FastAPI fires FFmpeg rendering pipeline.</li>
-              <li>Check warnings & download mp4s!</li>
-            </ol>
-            <p className="text-[10px] text-accent/80 border-t border-border pt-3">
-              *Runs 100% locally on your macOS environment. No database servers or third-party clouds required.
-            </p>
-          </div>
-        </div>
+          </CardContent>
+        </Card>
       </div>
-    </div>
+
+      {/* Project Workbench Cards List */}
+      <div className="space-y-4">
+        <div className="flex items-center justify-between border-b border-slate-200 pb-4">
+          <h2 className="text-lg font-bold text-slate-800 tracking-tight flex items-center gap-2">
+            <Layers className="w-5 h-5 text-indigo-600" />
+            Project Library ({projects.length})
+          </h2>
+        </div>
+
+        {isLoadingProjects ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            <Skeleton className="h-48" />
+            <Skeleton className="h-48" />
+            <Skeleton className="h-48" />
+          </div>
+        ) : projects.length === 0 ? (
+          <Card className="p-12 text-center text-slate-400 space-y-3 bg-white border border-slate-200">
+            <FileVideo className="w-12 h-12 mx-auto text-slate-300" />
+            <h3 className="text-base font-semibold text-slate-800">No projects created yet</h3>
+            <p className="text-xs max-w-sm mx-auto">
+              Paste a YouTube URL above or upload a video file to generate automated vertical clips.
+            </p>
+          </Card>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {projects.map((project) => (
+              <motion.div
+                key={project.id}
+                whileHover={{ y: -4, scale: 1.005 }}
+                transition={{ duration: 0.15 }}
+              >
+                <Card className="flex flex-col justify-between group bg-white border border-slate-200 hover:border-indigo-500/40 hover:shadow-md transition-all">
+                  <CardHeader>
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <Badge
+                          variant={
+                            project.status === "completed"
+                              ? "success"
+                              : project.status === "processing" || project.status === "pending"
+                              ? "warning"
+                              : "error"
+                          }
+                          size="sm"
+                        >
+                          {project.status}
+                        </Badge>
+                        <span className="text-[10px] font-mono text-slate-400">
+                          {new Date(project.created_at).toLocaleDateString()}
+                        </span>
+                      </div>
+                      <CardTitle className="line-clamp-1 group-hover:text-indigo-600 transition-colors text-slate-800 font-semibold">
+                        {project.name}
+                      </CardTitle>
+                    </div>
+                  </CardHeader>
+
+                  <CardContent className="space-y-4">
+                    <div className="grid grid-cols-2 gap-2 p-3 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono">
+                      <div>
+                        <span className="text-slate-400 block text-[9px]">SOURCE</span>
+                        <span className="text-slate-800 uppercase font-bold">{project.source_type}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block text-[9px]">CLIPS GENERATED</span>
+                        <span className="text-indigo-600 font-bold">{project.clips?.length || 0} Clips</span>
+                      </div>
+                    </div>
+
+                    {/* Progress indicator for active project */}
+                    {(project.status === "processing" || project.status === "pending") && (() => {
+                      const queueItem = project.queue_items?.length
+                        ? [...project.queue_items].sort((a: any, b: any) => b.id - a.id)[0]
+                        : null;
+                      const progressVal = queueItem ? queueItem.progress : 0;
+                      return (
+                        <div className="space-y-1.5 pt-1">
+                          <ProgressBar value={progressVal} showLabel={false} />
+                          <span className="text-[10px] font-mono text-slate-500 block truncate">
+                            {queueItem?.current_step || "Queued..."}
+                          </span>
+                        </div>
+                      );
+                    })()}
+
+                    {project.clips && project.clips.length > 0 && (
+                      <div className="space-y-1.5">
+                        <span className="text-[10px] font-mono text-slate-400 uppercase">Top Clip Headline</span>
+                        <p className="text-xs text-slate-700 line-clamp-1 italic font-medium">
+                          "{project.clips[0].title || "Untitled Clip"}"
+                        </p>
+                      </div>
+                    )}
+                  </CardContent>
+
+                  <CardFooter className="gap-2">
+                    <Link href={`/projects/${project.id}`} className="w-full">
+                      <Button variant="secondary" size="sm" className="w-full" rightIcon={<ArrowRight className="w-3.5 h-3.5" />}>
+                        Open Studio Workbench
+                      </Button>
+                    </Link>
+
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => deleteProject(project.id)}
+                      className="hover:text-rose-600 hover:bg-rose-50 px-2"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </Button>
+                  </CardFooter>
+                </Card>
+              </motion.div>
+            ))}
+          </div>
+        )}
+      </div>
+    </motion.div>
   );
 }

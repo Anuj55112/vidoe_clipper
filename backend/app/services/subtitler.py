@@ -39,7 +39,7 @@ class SubtitleGenerator:
         for w in words_list:
             w_start = w["start"]
             w_end = w["end"]
-            if w_start >= start_time_offset and w_end <= end_time_offset + 0.5:
+            if w_end > start_time_offset and w_start < end_time_offset + 0.5:
                 # Normalize time
                 clip_words.append({
                     "word": w["word"].strip().upper() if style_name in ["Alex Hormozi", "Mr Beast"] else w["word"].strip(),
@@ -194,7 +194,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 
             line_text = "".join(text_parts).strip()
             
-            ass_content += f"Dialogue: 0,{line_start_str},{line_end_str},Default,,0,0,0,,{line_text}\n"
+            margin_v = style.get('MarginV', 20)
+            ass_content += f"Dialogue: 0,{line_start_str},{line_end_str},Default,,0,0,{margin_v},,{line_text}\n"
 
         output_path.parent.mkdir(parents=True, exist_ok=True)
         with open(output_path, "w", encoding="utf-8") as f:

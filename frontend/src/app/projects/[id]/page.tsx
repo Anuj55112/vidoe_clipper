@@ -1,918 +1,797 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, use } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { motion, AnimatePresence } from "framer-motion";
+import {
+  Play,
+  Sparkles,
+  Type,
+  Sliders,
+  Send,
+  ArrowLeft,
+  CheckCircle2,
+  AlertTriangle,
+  RefreshCw,
+  Copy,
+  Clock,
+  Video,
+  Volume2,
+  ShieldCheck,
+  Zap,
+  AlertCircle,
+} from "lucide-react";
+import { useProject, useChannels, usePublishJobs } from "@/hooks";
+import { api } from "@/lib/api";
+import { Clip } from "@/types";
+import { Card, CardHeader, CardTitle, CardContent, CardDescription } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { Modal } from "@/components/ui/modal";
+import { ProgressBar } from "@/components/ui/progress-bar";
 
-const API_BASE = "http://localhost:8000/api";
+export default function ProjectStudioPage({ params }: { params: Promise<{ id: string }> }) {
+  const resolvedParams = use(params);
+  const projectId = Number(resolvedParams.id);
 
-interface Clip {
-  id: number;
-  project_id: number;
-  start_time: number;
-  end_time: number;
-  duration: number;
-  hook_score: number;
-  virality_score: number;
-  retention_score: number;
-  emotion_score: number;
-  title: string;
-  tiktok_caption: string;
-  instagram_caption: string;
-  youtube_shorts_title: string;
-  hashtags: string;
-  status: string;
-  video_path: string | null;
-  thumbnail_path: string | null;
-  caption_style: string;
-  warnings: string | null;
-  subtitle_modifications: string | null;
-  music_path: string | null;
-  is_silence_removed: boolean;
-  is_audio_normalized: boolean;
-  is_voice_enhanced: boolean;
-}
+  const {
+    project,
+    isLoading,
+    queue,
+    updateClip,
+    rerenderClip,
+    isRerendering,
+    generateCopywriter,
+    isGeneratingCopy,
+  } = useProject(projectId);
 
-interface Project {
-  id: number;
-  name: string;
-  source_type: string;
-  source_path_or_url: string;
-  original_video_path: string | null;
-  audio_path: string | null;
-  transcript_json_path: string | null;
-  status: string;
-  created_at: string;
-  campaign_id: number | null;
-  clips: Clip[];
-}
+  const { channels = [] } = useChannels();
+  const { createJob, isPublishingNow } = usePublishJobs();
 
-export default function ProjectWorkspace() {
-  const params = useParams();
-  const projectId = params.id;
-
-  const [project, setProject] = useState<Project | null>(null);
+  // Active Clip State & Ref (prevents background polling closure resets)
   const [selectedClip, setSelectedClip] = useState<Clip | null>(null);
-  
-  // Editor states (for selected clip)
-  const [editorTitle, setEditorTitle] = useState("");
-  const [editorTiktok, setEditorTiktok] = useState("");
-  const [editorInsta, setEditorInsta] = useState("");
-  const [editorShorts, setEditorShorts] = useState("");
-  const [editorTags, setEditorTags] = useState("");
-  const [editorStart, setEditorStart] = useState(0);
-  const [editorEnd, setEditorEnd] = useState(0);
-  const [editorStyle, setEditorStyle] = useState("Alex Hormozi");
-  const [editorSubtitles, setEditorSubtitles] = useState("");
-  
-  const [isVocalEnhance, setIsVocalEnhance] = useState(false);
-  const [isNormalize, setIsNormalize] = useState(false);
-  const [isBypassCopyright, setIsBypassCopyright] = useState(true);
-  
-  // App UI state
-  const [activeTab, setActiveTab] = useState<"clips" | "edit" | "publish">("clips");
-  const [renderMessage, setRenderMessage] = useState("");
-  const [isLoading, setIsLoading] = useState(true);
+  const selectedClipRef = useRef<Clip | null>(null);
 
-  // Social automation states
-  const [channels, setChannels] = useState<any[]>([]);
-  const [selectedChannelId, setSelectedChannelId] = useState("");
-  const [publishMode, setPublishMode] = useState<"immediate" | "scheduled">("immediate");
+  // Copywriter form states
+  const [copyTitle, setCopyTitle] = useState("");
+  const [copyCaption, setCopyCaption] = useState("");
+  const [copyHashtags, setCopyHashtags] = useState("");
+
+  // Subtitle & Render states
+  const [captionStyle, setCaptionStyle] = useState<"Alex Hormozi" | "Mr Beast" | "Minimal" | "Podcast">("Alex Hormozi");
+  const [voiceEnhance, setVoiceEnhance] = useState(true);
+  const [normalizeAudio, setNormalizeAudio] = useState(true);
+  const [bypassCopyright, setBypassCopyright] = useState(true);
+
+  // Inspector Sub-tab: "copywriter" | "subtitles" | "audio" | "publish"
+  const [activeTab, setActiveTab] = useState<"copywriter" | "subtitles" | "audio" | "publish">("copywriter");
+
+  // Schedule modal state
+  const [isScheduleOpen, setIsScheduleOpen] = useState(false);
+  const [selectedChannelId, setSelectedChannelId] = useState<number | undefined>();
   const [scheduledTime, setScheduledTime] = useState("");
-  const [publishJobs, setPublishJobs] = useState<any[]>([]);
-  const [publishMessage, setPublishMessage] = useState("");
+  const [statusMsg, setStatusMsg] = useState("");
 
-  const loadPublishChannels = async () => {
-    try {
-      const res = await fetch(`${API_BASE}/channels`);
-      if (res.ok) {
-        const data = await res.json();
-        setChannels(data);
-        if (data.length > 0) {
-          setSelectedChannelId(data[0].id.toString());
-        }
-      }
-    } catch (e) {
-      console.error(e);
-    }
-  };
-
-  const loadPublishJobs = async (clipId: number) => {
-    try {
-      const res = await fetch(`${API_BASE}/clips/${clipId}/publish-jobs`);
-      if (res.ok) {
-        const data = await res.json();
-        setPublishJobs(data);
-      }
-    } catch (e) {
-      console.error(e);
-    }
-  };
-
-  const loadProjectPublishJobs = async () => {
-    try {
-      const res = await fetch(`${API_BASE}/projects/${projectId}/publish-jobs`);
-      if (res.ok) {
-        const data = await res.json();
-        setPublishJobs(data);
-      }
-    } catch (e) {
-      console.error(e);
-    }
-  };
-
-  const handleQueueJob = async () => {
-    if (!selectedClip || !selectedChannelId) return;
-    setPublishMessage("Adding to queue...");
-    try {
-      const res = await fetch(`${API_BASE}/publish-jobs`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          clip_id: selectedClip.id,
-          channel_id: parseInt(selectedChannelId),
-          status: publishMode === "scheduled" ? "scheduled" : "queued",
-          scheduled_time: publishMode === "scheduled" && scheduledTime ? new Date(scheduledTime).toISOString() : null
-        })
-      });
-      if (res.ok) {
-        setPublishMessage("Successfully queued job!");
-        loadPublishJobs(selectedClip.id);
-      } else {
-        const err = await res.json();
-        setPublishMessage(`Error: ${err.detail || "Failed to queue job"}`);
-      }
-    } catch (e) {
-      setPublishMessage("Failed to connect to API.");
-    }
-  };
-
-  const handleCancelJob = async (jobId: number) => {
-    try {
-      const res = await fetch(`${API_BASE}/publish-jobs/${jobId}`, { method: "DELETE" });
-      if (res.ok && selectedClip) {
-        loadPublishJobs(selectedClip.id);
-      }
-    } catch (e) {
-      console.error(e);
-    }
-  };
-
-  const fetchProjectDetails = async () => {
-    try {
-      const res = await fetch(`${API_BASE}/projects/${projectId}`);
-      if (res.ok) {
-        const data: Project = await res.json();
-        setProject(data);
-        
-        // Auto select first clip if none is selected
-        if (data.clips.length > 0) {
-          if (!selectedClip) {
-            selectClip(data.clips[0]);
-          } else {
-            // Update selected clip with fresh DB data (status, paths, warnings)
-            const updated = data.clips.find((c) => c.id === selectedClip.id);
-            if (updated) {
-              setSelectedClip(updated);
-            }
-          }
-        }
-      }
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
+  // Keep clip selection stable during polling
   useEffect(() => {
-    fetchProjectDetails();
-    loadPublishChannels();
-    
-    // Poll project details for rendering statuses
-    const interval = setInterval(() => {
-      fetchProjectDetails();
-      if (activeTab === "publish") {
-        loadProjectPublishJobs();
-      } else if (selectedClip) {
-        loadPublishJobs(selectedClip.id);
+    if (project?.clips && project.clips.length > 0) {
+      if (!selectedClipRef.current) {
+        const first = project.clips[0];
+        setSelectedClip(first);
+        selectedClipRef.current = first;
+      } else {
+        const found = project.clips.find((c) => c.id === selectedClipRef.current?.id);
+        if (found) {
+          setSelectedClip(found);
+          selectedClipRef.current = found;
+        }
       }
-    }, 2000);
-    return () => clearInterval(interval);
-  }, [projectId, selectedClip?.id]);
+    }
+  }, [project?.clips]);
 
-  const selectClip = (clip: Clip) => {
+  // Sync copywriter inputs when clip changes
+  useEffect(() => {
+    if (selectedClip) {
+      setCopyTitle(selectedClip.title || selectedClip.youtube_shorts_title || "");
+      setCopyCaption(selectedClip.tiktok_caption || selectedClip.instagram_caption || "");
+      setCopyHashtags(selectedClip.hashtags || "");
+      setCaptionStyle(selectedClip.caption_style || "Alex Hormozi");
+      setVoiceEnhance(selectedClip.is_voice_enhanced ?? true);
+      setNormalizeAudio(selectedClip.is_audio_normalized ?? true);
+      setBypassCopyright(selectedClip.is_copyright_bypass ?? true);
+    }
+  }, [selectedClip?.id]);
+
+  // Auto-trigger pipeline if pending with no queue items or clips
+  useEffect(() => {
+    if (project && project.status === "pending" && (!project.clips || project.clips.length === 0) && !queue) {
+      console.log(`Auto-triggering generation for project ${projectId}...`);
+      api.generateProjectClips(projectId, project.campaign_id)
+        .then(() => {
+          setStatusMsg("AI processing pipeline initiated!");
+        })
+        .catch((err) => {
+          console.error("Failed to auto-trigger project generation:", err);
+        });
+    }
+  }, [project, queue, projectId]);
+
+  const handleSelectClip = (clip: Clip) => {
     setSelectedClip(clip);
-    setEditorTitle(clip.title || "");
-    setEditorTiktok(clip.tiktok_caption || "");
-    setEditorInsta(clip.instagram_caption || "");
-    setEditorShorts(clip.youtube_shorts_title || "");
-    setEditorTags(clip.hashtags || "");
-    setEditorStart(Number(clip.start_time.toFixed(2)));
-    setEditorEnd(Number(clip.end_time.toFixed(2)));
-    setEditorStyle(clip.caption_style || "Alex Hormozi");
-    setIsVocalEnhance(clip.is_voice_enhanced);
-    setIsNormalize(clip.is_audio_normalized);
-    setIsBypassCopyright(clip.is_copyright_bypass || false);
-    
-    // Populate raw subtitle modifications if available
-    setEditorSubtitles(clip.subtitle_modifications || "Original (Auto-sync active)");
-    
-    // Fetch social publish jobs for this clip
-    loadPublishJobs(clip.id);
+    selectedClipRef.current = clip;
   };
 
-  // Convert absolute path to localhost static server url
-  const getMediaUrl = (absolutePath: string | null) => {
-    if (!absolutePath) return "";
-    const parts = absolutePath.split("/");
-    if (parts.length >= 3) {
-      const filename = parts.pop();
-      const folder = parts.pop();
-      const projDir = parts.pop();
-      return `http://localhost:8000/media/${projDir}/${folder}/${filename}`;
-    }
-    return absolutePath;
-  };
-
-  const handleUpdateMetadata = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleRunAICopywriter = async () => {
     if (!selectedClip) return;
-
     try {
-      const res = await fetch(`${API_BASE}/clips/${selectedClip.id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: editorTitle,
-          tiktok_caption: editorTiktok,
-          instagram_caption: editorInsta,
-          youtube_shorts_title: editorShorts,
-          hashtags: editorTags,
-          caption_style: editorStyle,
-          start_time: Number(editorStart),
-          end_time: Number(editorEnd),
-          is_voice_enhanced: isVocalEnhance,
-          is_audio_normalized: isNormalize,
-          is_copyright_bypass: isBypassCopyright
-        })
-      });
-
-      if (res.ok) {
-        setRenderMessage("Clip metadata updated in database!");
-        setTimeout(() => setRenderMessage(""), 3000);
-        fetchProjectDetails();
+      setStatusMsg("AI Copywriter processing transcript...");
+      const res = await generateCopywriter(selectedClip.id);
+      if (res?.clip) {
+        handleSelectClip(res.clip);
+        setCopyTitle(res.clip.title || res.clip.youtube_shorts_title || "");
+        setCopyCaption(res.clip.tiktok_caption || res.clip.instagram_caption || "");
+        setCopyHashtags(res.clip.hashtags || "");
+        setStatusMsg("Copywriting generated successfully!");
       }
-    } catch (err) {
-      console.error(err);
-      setRenderMessage("Error updating metadata");
+    } catch (err: any) {
+      setStatusMsg(`Copywriter failed: ${err.message}`);
+    } finally {
+      setTimeout(() => setStatusMsg(""), 4000);
     }
   };
 
-  const handleTriggerRender = async () => {
+  const handleApplyCopywriter = async () => {
     if (!selectedClip) return;
-
-    setRenderMessage("Initializing background render...");
     try {
-      // First save changes to DB
-      await fetch(`${API_BASE}/clips/${selectedClip.id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: editorTitle,
-          tiktok_caption: editorTiktok,
-          instagram_caption: editorInsta,
-          youtube_shorts_title: editorShorts,
-          hashtags: editorTags,
-          caption_style: editorStyle,
-          start_time: Number(editorStart),
-          end_time: Number(editorEnd),
-          is_voice_enhanced: isVocalEnhance,
-          is_audio_normalized: isNormalize,
-          is_copyright_bypass: isBypassCopyright
-        })
+      setStatusMsg("Saving copywriter edits to database & scheduled posts...");
+      await updateClip({
+        clipId: selectedClip.id,
+        data: {
+          title: copyTitle,
+          youtube_shorts_title: copyTitle,
+          tiktok_caption: copyCaption,
+          instagram_caption: copyCaption,
+          hashtags: copyHashtags,
+        },
       });
-
-      // Call render endpoint
-      const res = await fetch(`${API_BASE}/clips/${selectedClip.id}/render`, {
-        method: "POST"
-      });
-
-      if (res.ok) {
-        setRenderMessage("Render started! Rendering in background...");
-        setTimeout(() => setRenderMessage(""), 4000);
-        fetchProjectDetails();
-      }
-    } catch (err) {
-      console.error(err);
-      setRenderMessage("Failed to queue render job.");
+      setStatusMsg("Copywriter changes applied!");
+    } catch (err: any) {
+      setStatusMsg(`Failed to save: ${err.message}`);
+    } finally {
+      setTimeout(() => setStatusMsg(""), 4000);
     }
   };
 
-  if (isLoading) {
+  const handleRerender = async () => {
+    if (!selectedClip) return;
+    try {
+      setStatusMsg("Submitting re-render job with new subtitle & audio filters...");
+      await rerenderClip({
+        clipId: selectedClip.id,
+        req: {
+          caption_style: captionStyle,
+          voice_enhance: voiceEnhance,
+          normalize_audio: normalizeAudio,
+          bypass_copyright: bypassCopyright,
+        },
+      });
+      setStatusMsg("Clip rendering complete!");
+    } catch (err: any) {
+      setStatusMsg(`Render error: ${err.message}`);
+    } finally {
+      setTimeout(() => setStatusMsg(""), 4000);
+    }
+  };
+
+  const handleCreatePublishSchedule = async () => {
+    if (!selectedClip || !selectedChannelId) return;
+    try {
+      setStatusMsg("Scheduling social post...");
+      await createJob({
+        clip_id: selectedClip.id,
+        channel_id: selectedChannelId,
+        scheduled_time: scheduledTime || null,
+      });
+      setIsScheduleOpen(false);
+      setStatusMsg("Post scheduled successfully!");
+    } catch (err: any) {
+      setStatusMsg(`Failed to schedule: ${err.message}`);
+    } finally {
+      setTimeout(() => setStatusMsg(""), 4000);
+    }
+  };
+
+  const getStepStatus = (stepIndex: number, queueItem: any) => {
+    if (!queueItem) return "idle";
+    const { status, progress, current_step = "" } = queueItem;
+    const stepName = current_step.toLowerCase();
+
+    if (status === "failed") return "failed";
+
+    if (stepIndex === 1) {
+      if (progress > 90.0 || status === "completed" || (!stepName.includes("download") && progress > 5)) {
+        return "completed";
+      }
+      if (status === "processing" || stepName.includes("download") || stepName.includes("initializing")) {
+        return "processing";
+      }
+      return "idle";
+    }
+    
+    if (stepIndex === 2) {
+      if (progress > 45.0 || status === "completed") {
+        return "completed";
+      }
+      if (stepName.includes("transcrib") || stepName.includes("audio") || stepName.includes("vocal") || (progress >= 30.0 && progress <= 45.0)) {
+        return "processing";
+      }
+      return "idle";
+    }
+
+    if (stepIndex === 3) {
+      if (progress > 70.0 || status === "completed") {
+        return "completed";
+      }
+      if (stepName.includes("scene") || stepName.includes("hook") || stepName.includes("analyz") || stepName.includes("face") || (progress > 45.0 && progress <= 70.0)) {
+        return "processing";
+      }
+      return "idle";
+    }
+
+    if (stepIndex === 4) {
+      if (status === "completed" || progress === 100.0) {
+        return "completed";
+      }
+      if (stepName.includes("render") || (progress >= 75.0 && progress < 100.0)) {
+        return "processing";
+      }
+      return "idle";
+    }
+
+    return "idle";
+  };
+
+  if (isLoading || !project) {
     return (
-      <div className="flex-1 flex items-center justify-center text-sm font-mono text-muted-foreground">
-        Analyzing project data and timelines...
+      <div className="flex items-center justify-center h-full text-xs font-mono text-white/50">
+        Loading studio workbench...
       </div>
     );
   }
 
-  if (!project) {
+  if (project.status === "processing" || project.status === "pending") {
+    const progressVal = queue ? queue.progress : 0;
+    const currentStep = queue?.current_step || "Queueing project for analysis...";
+    
     return (
-      <div className="flex-1 flex flex-col items-center justify-center space-y-4">
-        <p className="text-sm text-muted-foreground">Project not found or was deleted.</p>
-        <Link href="/" className="px-4 py-2 bg-muted rounded-lg text-xs font-semibold text-white">
-          Back to Dashboard
-        </Link>
+      <div className="h-screen flex flex-col overflow-hidden bg-slate-50">
+        {/* Studio Top Navigation Bar */}
+        <div className="h-14 px-6 border-b border-slate-200 bg-white flex items-center justify-between shrink-0">
+          <div className="flex items-center gap-4">
+            <Link href="/">
+              <Button variant="ghost" size="sm" leftIcon={<ArrowLeft className="w-4 h-4" />}>
+                Dashboard
+              </Button>
+            </Link>
+            <div className="h-4 w-px bg-slate-200" />
+            <div className="flex items-center gap-2">
+              <h1 className="text-sm font-bold text-slate-800 tracking-tight">{project.name}</h1>
+              <Badge variant="warning" size="sm">
+                {project.status}
+              </Badge>
+            </div>
+          </div>
+          {statusMsg && <span className="text-xs font-mono text-indigo-600 animate-pulse">{statusMsg}</span>}
+        </div>
+
+        {/* Dynamic Loading Panel */}
+        <div className="flex-1 flex flex-col items-center justify-center p-6 bg-slate-50">
+          <Card className="w-full max-w-xl bg-white border border-slate-200 shadow-xl rounded-2xl overflow-hidden">
+            <CardHeader className="text-center pb-2">
+              <CardTitle className="flex items-center justify-center gap-2.5 text-slate-800">
+                <Clock className="w-5 h-5 text-amber-500 animate-spin" />
+                Pipeline Analysis Active
+              </CardTitle>
+              <CardDescription className="text-slate-500 font-sans">
+                We are analyzing transcript speech, tracking faces, and generating custom dynamic subtitles.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-6 p-6">
+              <ProgressBar value={progressVal} showLabel label={currentStep} />
+
+              <div className="space-y-3 pt-4 border-t border-slate-200 text-xs font-mono text-slate-600">
+                {/* Step 1: Ingest & Download */}
+                <div className={`flex items-center justify-between ${
+                  getStepStatus(1, queue) === "processing" ? "font-bold text-amber-600" :
+                  getStepStatus(1, queue) === "completed" ? "text-slate-700 font-medium" : "text-slate-400"
+                }`}>
+                  <span>1. Ingest & Download</span>
+                  {getStepStatus(1, queue) === "completed" && <CheckCircle2 className="w-4 h-4 text-emerald-500" />}
+                  {getStepStatus(1, queue) === "processing" && <Clock className="w-4 h-4 text-amber-500 animate-spin" />}
+                  {getStepStatus(1, queue) === "failed" && <AlertCircle className="w-4 h-4 text-rose-500" />}
+                  {getStepStatus(1, queue) === "idle" && <span>--</span>}
+                </div>
+
+                {/* Step 2: Whisper Transcription */}
+                <div className={`flex items-center justify-between ${
+                  getStepStatus(2, queue) === "processing" ? "font-bold text-amber-600" :
+                  getStepStatus(2, queue) === "completed" ? "text-slate-700 font-medium" : "text-slate-400"
+                }`}>
+                  <span>2. Whisper Transcription</span>
+                  {getStepStatus(2, queue) === "completed" && <CheckCircle2 className="w-4 h-4 text-emerald-500" />}
+                  {getStepStatus(2, queue) === "processing" && <Clock className="w-4 h-4 text-amber-500 animate-spin" />}
+                  {getStepStatus(2, queue) === "failed" && <AlertCircle className="w-4 h-4 text-rose-500" />}
+                  {getStepStatus(2, queue) === "idle" && <span>--</span>}
+                </div>
+
+                {/* Step 3: Audio & Face Tracking */}
+                <div className={`flex items-center justify-between ${
+                  getStepStatus(3, queue) === "processing" ? "font-bold text-amber-600" :
+                  getStepStatus(3, queue) === "completed" ? "text-slate-700 font-medium" : "text-slate-400"
+                }`}>
+                  <span>3. Audio & Face Tracking</span>
+                  {getStepStatus(3, queue) === "completed" && <CheckCircle2 className="w-4 h-4 text-emerald-500" />}
+                  {getStepStatus(3, queue) === "processing" && <Clock className="w-4 h-4 text-amber-500 animate-spin" />}
+                  {getStepStatus(3, queue) === "failed" && <AlertCircle className="w-4 h-4 text-rose-500" />}
+                  {getStepStatus(3, queue) === "idle" && <span>--</span>}
+                </div>
+
+                {/* Step 4: 9:16 Render & Export */}
+                <div className={`flex items-center justify-between ${
+                  getStepStatus(4, queue) === "processing" ? "font-bold text-amber-600" :
+                  getStepStatus(4, queue) === "completed" ? "text-slate-700 font-medium" : "text-slate-400"
+                }`}>
+                  <span>4. 9:16 Render & Export</span>
+                  {getStepStatus(4, queue) === "completed" && <CheckCircle2 className="w-4 h-4 text-emerald-500" />}
+                  {getStepStatus(4, queue) === "processing" && <Clock className="w-4 h-4 text-amber-500 animate-spin" />}
+                  {getStepStatus(4, queue) === "failed" && <AlertCircle className="w-4 h-4 text-rose-500" />}
+                  {getStepStatus(4, queue) === "idle" && <span>--</span>}
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="flex-1 overflow-y-auto p-8 space-y-8 w-full max-w-7xl mx-auto">
-      {/* Top Navigation */}
-      <div className="flex justify-between items-center border-b border-border pb-4">
-        <div>
-          <div className="flex items-center gap-3">
-            <h2 className="text-xl font-bold text-white">{project.name}</h2>
-            <span
-              className={`text-[9px] font-mono font-bold px-2 py-0.5 rounded uppercase ${
-                project.status === "completed"
-                  ? "bg-emerald-500/15 text-emerald-400"
-                  : project.status === "failed"
-                  ? "bg-rose-500/15 text-rose-400"
-                  : "bg-amber-500/15 text-amber-400 animate-pulse"
-              }`}
-            >
-              {project.status}
-            </span>
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={{ duration: 0.2 }}
+      className="h-full flex flex-col overflow-hidden bg-background"
+    >
+      {/* Studio Top Navigation Bar */}
+      <div className="h-14 px-6 border-b border-slate-200 bg-white flex items-center justify-between shrink-0">
+        <div className="flex items-center gap-4">
+          <Link href="/">
+            <Button variant="ghost" size="sm" leftIcon={<ArrowLeft className="w-4 h-4" />}>
+              Dashboard
+            </Button>
+          </Link>
+          <div className="h-4 w-px bg-slate-200" />
+          <div className="flex items-center gap-2">
+            <h1 className="text-sm font-bold text-slate-800 tracking-tight">{project.name}</h1>
+            <Badge variant="neutral" size="sm">
+              {project.clips?.length || 0} Clips Exported
+            </Badge>
           </div>
-          <p className="text-[10px] text-muted-foreground font-mono mt-0.5 truncate max-w-md">
-            Source: {project.source_path_or_url}
-          </p>
         </div>
 
-        <Link
-          href="/"
-          className="px-4 py-2 bg-muted hover:bg-muted/75 border border-border text-xs font-semibold rounded-lg text-white transition-colors"
-        >
-          ← Dashboard
-        </Link>
+        {statusMsg && <span className="text-xs font-mono text-indigo-600 animate-pulse">{statusMsg}</span>}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        {/* Left Column (Col-span 1) - Preview & Editor Parameters */}
-        <div className="space-y-6">
-          {/* Mock Mobile 9:16 Video Player Container */}
-          <div className="bg-card border border-card-border rounded-xl p-4 flex flex-col items-center">
-            <h3 className="text-xs font-bold text-white font-mono uppercase tracking-wider mb-3 w-full text-left">
-              Clip Render Preview
-            </h3>
+      {/* Main Studio Workspace Grid */}
+      <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 overflow-hidden">
+        {/* Left Column: Clips List Selector (3 Cols) */}
+        <div className="lg:col-span-3 border-r border-slate-200/80 bg-slate-50 flex flex-col overflow-hidden">
+          <div className="p-4 border-b border-slate-200 flex items-center justify-between">
+            <span className="text-xs font-mono font-bold uppercase tracking-wider text-slate-600">
+              Extracted Viral Clips
+            </span>
+            <Badge variant="info" size="sm">
+              9:16 Verticals
+            </Badge>
+          </div>
 
-            {selectedClip ? (
-              <div className="relative aspect-[9/16] w-full max-w-[280px] bg-black rounded-lg overflow-hidden border border-border flex items-center justify-center shadow-lg group">
-                {selectedClip.status === "completed" && selectedClip.video_path ? (
-                  <video
-                    src={getMediaUrl(selectedClip.video_path)}
-                    controls
-                    className="w-full h-full object-cover"
-                    poster={getMediaUrl(selectedClip.thumbnail_path)}
-                  />
-                ) : selectedClip.status === "rendering" ? (
-                  <div className="text-center p-4 space-y-3">
-                    <svg className="animate-spin h-8 w-8 text-accent mx-auto" fill="none" viewBox="0 0 24 24">
-                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                    </svg>
-                    <p className="text-[11px] font-mono text-accent animate-pulse uppercase tracking-wider">
-                      Rendering Clip...
-                    </p>
-                  </div>
-                ) : (
-                  <div className="text-center p-4 text-muted-foreground text-xs font-mono">
-                    Clip waiting for render...
-                  </div>
-                )}
+          <div className="flex-1 overflow-y-auto p-3 space-y-2">
+            {!project.clips || project.clips.length === 0 ? (
+              <div className="p-8 text-center text-xs font-mono text-white/40 space-y-2">
+                <Video className="w-8 h-8 mx-auto text-white/20" />
+                <p>No clips generated yet.</p>
               </div>
             ) : (
-              <div className="aspect-[9/16] w-full max-w-[280px] bg-black/40 border border-dashed border-border rounded-lg flex items-center justify-center text-xs font-mono text-muted-foreground">
-                No clip selected
-              </div>
-            )}
+              project.clips.map((clip) => {
+                const isSelected = selectedClip?.id === clip.id;
+                return (
+                  <div
+                    key={clip.id}
+                    onClick={() => handleSelectClip(clip)}
+                    className={`p-3 rounded-xl border text-left cursor-pointer transition-all ${
+                      isSelected
+                        ? "bg-indigo-50 border-indigo-300 text-indigo-950 shadow-md"
+                        : "bg-white border-slate-200 hover:bg-slate-50 text-slate-700"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between mb-1.5">
+                      <Badge variant={clip.virality_score >= 80 ? "success" : "warning"} size="sm">
+                        SCORE {clip.virality_score}/100
+                      </Badge>
+                      <span className="text-[10px] font-mono text-slate-400">{clip.duration.toFixed(1)}s</span>
+                    </div>
 
-            {selectedClip && selectedClip.status === "completed" && selectedClip.video_path && (
-              <a
-                href={getMediaUrl(selectedClip.video_path)}
-                download
-                className="w-full py-2.5 mt-4 bg-emerald-600 hover:bg-emerald-500 rounded-lg text-xs font-bold uppercase tracking-wider text-white text-center flex items-center justify-center gap-1.5 active:scale-95 transition-all shadow-md shadow-emerald-500/10"
-              >
-                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
-                </svg>
-                Download Clip MP4
-              </a>
+                    <h4 className="text-xs font-semibold line-clamp-2 text-slate-800 leading-snug">
+                      {clip.title || `Clip #${clip.id}`}
+                    </h4>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+
+        {/* Middle Column: Integrated 9:16 Preview Player + Precision Audio Timeline Workspace (4 Cols) */}
+        <div className="lg:col-span-4 border-r border-slate-200/80 bg-slate-50 flex flex-col overflow-hidden relative">
+          {/* Top segment: Video Player Viewport */}
+          <div className="flex-1 flex items-center justify-center p-4 relative">
+            {selectedClip && selectedClip.video_path ? (
+              <div className="relative aspect-[9/16] h-full max-h-[460px] rounded-2xl overflow-hidden border border-slate-200 bg-black shadow-2xl group transition-all duration-200 hover:border-slate-300">
+                <video
+                  key={selectedClip.video_path}
+                  src={api.getMediaUrl(selectedClip.video_path)}
+                  controls={true}
+                  className="w-full h-full object-cover"
+                />
+
+                {/* Face Tracking Bounding Box Mock Overlay - Fades in on Hover */}
+                <div className="absolute inset-0 border-2 border-dashed border-cyan-400/20 pointer-events-none rounded-xl opacity-0 group-hover:opacity-100 transition-opacity duration-300">
+                  <div className="absolute top-[20%] left-[35%] w-[30%] h-[25%] border border-cyan-400 bg-cyan-400/5 rounded-full flex flex-col items-center justify-center text-[8px] font-mono text-cyan-300">
+                    <span className="w-1 h-1 rounded-full bg-cyan-400 animate-ping mb-0.5" />
+                    FACE LOCKED
+                  </div>
+                </div>
+
+                {/* Top Status HUD overlay */}
+                <div className="absolute top-3 left-3 right-3 flex items-center justify-between pointer-events-none">
+                  <div className="bg-black/75 backdrop-blur-md px-2.5 py-1 rounded-full border border-white/10 flex items-center gap-1.5 text-[9px] font-mono text-emerald-400">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                    YuNet Active
+                  </div>
+                  <div className="bg-black/75 backdrop-blur-md px-2 py-0.5 rounded-md border border-white/10 text-[8px] font-mono text-white/50">
+                    9:16 VERTICAL
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="aspect-[9/16] h-full max-h-[460px] rounded-2xl border border-dashed border-slate-200 bg-white flex flex-col items-center justify-center p-6 text-center text-slate-400 space-y-2">
+                <Video className="w-12 h-12 text-slate-300" />
+                <p className="text-xs font-mono">Select a clip to initialize preview</p>
+              </div>
             )}
           </div>
 
-          {/* Timeline & Render Actions Card */}
+          {/* Bottom segment: Precision Audio Waveform Timeline */}
           {selectedClip && (
-            <div className="bg-card border border-card-border rounded-xl p-6 space-y-4">
-              <h3 className="text-xs font-bold text-white font-mono uppercase tracking-wider border-b border-border pb-2">
-                Timeline & Trim Editor
-              </h3>
-              
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-1">
-                  <label className="text-[10px] text-muted-foreground font-mono">START TIME (SEC)</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    value={editorStart}
-                    onChange={(e) => setEditorStart(Number(e.target.value))}
-                    className="w-full bg-input border border-border rounded px-3 py-1.5 text-xs text-white font-mono"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[10px] text-muted-foreground font-mono">END TIME (SEC)</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    value={editorEnd}
-                    onChange={(e) => setEditorEnd(Number(e.target.value))}
-                    className="w-full bg-input border border-border rounded px-3 py-1.5 text-xs text-white font-mono"
-                  />
-                </div>
+            <div className="h-32 border-t border-slate-200 bg-white p-4 space-y-2 shrink-0 select-none">
+              <div className="flex items-center justify-between text-[10px] font-mono text-slate-500">
+                <span className="flex items-center gap-1"><Clock className="w-3.5 h-3.5" /> PRECISION TIMELINE</span>
+                <span>{selectedClip.start_time.toFixed(1)}s - {selectedClip.end_time.toFixed(1)}s</span>
               </div>
 
-              <div className="space-y-1.5">
-                <label className="text-[10px] text-muted-foreground font-mono">CAPTION STYLE STYLE</label>
-                <select
-                  value={editorStyle}
-                  onChange={(e) => setEditorStyle(e.target.value)}
-                  className="w-full bg-input border border-border rounded px-3 py-1.5 text-xs text-white"
-                >
-                  <option value="Alex Hormozi">Alex Hormozi (Bold, Yellow/Green, Emojis)</option>
-                  <option value="Mr Beast">Mr Beast (Big font, border, Green glow)</option>
-                  <option value="Minimal">Minimal (Clean bottom captions, Inter)</option>
-                  <option value="Podcast">Podcast (Clean block text, active word highlight)</option>
-                </select>
-              </div>
+              {/* Waveform Visualization Grid */}
+              <div className="h-12 bg-slate-50 border border-slate-200 rounded-lg relative flex items-center justify-between px-2 overflow-hidden group/timeline">
+                {/* Active Trim Zone Background Highlight */}
+                <div className="absolute inset-y-0 left-[20%] right-[30%] bg-indigo-500/10 border-x border-indigo-500/50" />
 
-              {/* Audio Settings */}
-              <div className="space-y-2 pt-2 border-t border-border">
-                <h4 className="text-[10px] font-bold text-white font-mono uppercase">Audio Processing</h4>
-                <div className="flex flex-col gap-2">
-                  <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={isVocalEnhance}
-                      onChange={(e) => setIsVocalEnhance(e.target.checked)}
-                      className="rounded bg-input border-border text-accent focus:ring-accent"
+                {/* Animated Waveform Bars */}
+                {Array.from({ length: 48 }).map((_, i) => {
+                  const isHighlighted = i >= 10 && i <= 33;
+                  const height = Math.max(15, Math.sin(i * 0.3) * 35 + 20 + (i % 3) * 8);
+                  return (
+                    <div
+                      key={i}
+                      style={{ height: `${height}%` }}
+                      className={`w-0.5 rounded-full transition-colors duration-150 ${
+                        isHighlighted 
+                          ? "bg-indigo-600 group-hover/timeline:bg-indigo-500 shadow-[0_0_8px_rgba(109,40,217,0.2)]" 
+                          : "bg-slate-300"
+                      }`}
                     />
-                    Enhance Vocal EQ (Clear voice)
-                  </label>
-                  <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={isNormalize}
-                      onChange={(e) => setIsNormalize(e.target.checked)}
-                      className="rounded bg-input border-border text-accent focus:ring-accent"
-                    />
-                    Normalize Volume (Compress spikes)
-                  </label>
-                  <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={isBypassCopyright}
-                      onChange={(e) => setIsBypassCopyright(e.target.checked)}
-                      className="rounded bg-input border-border text-accent focus:ring-accent"
-                    />
-                    Audio Signature Modulation (Slight Pitch Shift)
-                  </label>
+                  );
+                })}
+
+                {/* Draggable Playhead Pin */}
+                <div className="absolute left-[45%] inset-y-0 w-px bg-cyan-600 shadow-[0_0_8px_rgba(8,145,178,0.8)] z-10 flex flex-col items-center justify-start">
+                  <div className="w-1.5 h-1.5 rounded-full bg-cyan-600 -mt-0.5" />
                 </div>
               </div>
 
-              {/* Save & Render Trigger */}
-              <div className="pt-2">
-                <button
-                  onClick={handleTriggerRender}
-                  disabled={selectedClip.status === "rendering"}
-                  className="w-full py-2.5 bg-gradient-to-r from-accent to-accent-blue rounded-lg text-xs font-bold uppercase tracking-wider text-white hover:opacity-90 active:scale-95 transition-all disabled:opacity-50"
-                >
-                  {selectedClip.status === "rendering" ? "Rendering in progress..." : "Save and Regenerate Clip"}
-                </button>
-                {renderMessage && (
-                  <p className="mt-2 text-[10px] text-center font-mono text-accent animate-pulse">
-                    {renderMessage}
-                  </p>
-                )}
+              <div className="flex justify-between items-center text-[9px] font-mono text-slate-400">
+                <span>0.0s</span>
+                <span>PLAYHEAD: {(selectedClip.start_time + selectedClip.duration * 0.45).toFixed(1)}s</span>
+                <span>{selectedClip.duration ? `${selectedClip.duration.toFixed(1)}s` : "Rollover"}</span>
               </div>
             </div>
           )}
         </div>
 
-        {/* Right Column (Col-span 2) - Clips Grid and Edit Fields */}
-        <div className="lg:col-span-2 space-y-6">
-          {/* Warnings Banner if selected clip violates rules */}
-          {selectedClip && selectedClip.warnings && (
-            <div className="bg-rose-500/10 border border-rose-500/20 rounded-xl p-4">
-              <h4 className="text-xs font-bold text-rose-400 font-mono uppercase flex items-center gap-1.5 mb-1.5">
-                <svg className="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-                </svg>
-                Campaign Compliance Violation Warnings
-              </h4>
-              <ul className="list-disc pl-4 text-xs text-rose-300 space-y-1">
-                {selectedClip.warnings.split("\n").map((w, idx) => (
-                  <li key={idx} className="leading-relaxed">{w}</li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          {/* Tabs */}
-          <div className="flex border-b border-border bg-card/50 p-1 rounded-lg">
+        {/* Right Column: Tabbed Clip Inspector & Controls (5 Cols) */}
+        <div className="lg:col-span-5 bg-white flex flex-col overflow-hidden">
+          {/* Sub-tab Navigation Strip */}
+          <div className="flex border-b border-slate-200 bg-slate-50">
             <button
-              onClick={() => setActiveTab("clips")}
-              className={`flex-1 py-2 text-xs font-semibold rounded-md transition-all ${
-                activeTab === "clips" ? "bg-card text-white shadow-sm border border-border" : "text-muted-foreground hover:text-white"
+              onClick={() => setActiveTab("copywriter")}
+              className={`flex-1 py-3 text-xs font-mono font-medium transition-all border-b-2 flex items-center justify-center gap-1.5 ${
+                activeTab === "copywriter"
+                  ? "border-indigo-600 text-indigo-600 bg-indigo-50/50"
+                  : "border-transparent text-slate-500 hover:text-slate-800"
               }`}
             >
-              All Generated Clips ({project.clips.length})
+              <Sparkles className="w-3.5 h-3.5" /> AI Writer
             </button>
             <button
-              onClick={() => setActiveTab("edit")}
-              disabled={!selectedClip}
-              className={`flex-1 py-2 text-xs font-semibold rounded-md transition-all disabled:opacity-30 ${
-                activeTab === "edit" ? "bg-card text-white shadow-sm border border-border" : "text-muted-foreground hover:text-white"
+              onClick={() => setActiveTab("subtitles")}
+              className={`flex-1 py-3 text-xs font-mono font-medium transition-all border-b-2 flex items-center justify-center gap-1.5 ${
+                activeTab === "subtitles"
+                  ? "border-indigo-600 text-indigo-600 bg-indigo-50/50"
+                  : "border-transparent text-slate-500 hover:text-slate-800"
               }`}
             >
-              Clip AI Scores & Metadata Editor
+              <Type className="w-3.5 h-3.5" /> Subtitles
             </button>
             <button
-              onClick={() => {
-                setActiveTab("publish");
-                loadProjectPublishJobs();
-              }}
-              disabled={project.clips.length === 0}
-              className={`flex-1 py-2 text-xs font-semibold rounded-md transition-all disabled:opacity-30 ${
-                activeTab === "publish" ? "bg-card text-white shadow-sm border border-border" : "text-muted-foreground hover:text-white"
+              onClick={() => setActiveTab("audio")}
+              className={`flex-1 py-3 text-xs font-mono font-medium transition-all border-b-2 flex items-center justify-center gap-1.5 ${
+                activeTab === "audio"
+                  ? "border-indigo-600 text-indigo-600 bg-indigo-50/50"
+                  : "border-transparent text-slate-500 hover:text-slate-800"
               }`}
             >
-              Approve & Publish Queue
+              <Sliders className="w-3.5 h-3.5" /> Enhancements
+            </button>
+            <button
+              onClick={() => setActiveTab("publish")}
+              className={`flex-1 py-3 text-xs font-mono font-medium transition-all border-b-2 flex items-center justify-center gap-1.5 ${
+                activeTab === "publish"
+                  ? "border-indigo-600 text-indigo-600 bg-indigo-50/50"
+                  : "border-transparent text-slate-500 hover:text-slate-800"
+              }`}
+            >
+              <Send className="w-3.5 h-3.5" /> Publish
             </button>
           </div>
 
-          {/* Tab Contents */}
-          {activeTab === "clips" ? (
-            <div className="space-y-4">
-              {project.clips.length === 0 ? (
-                <div className="bg-card border border-card-border rounded-xl p-12 text-center text-muted-foreground">
-                  <p className="text-xs">No clips available. Trigger AI clip generation from Dashboard.</p>
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {project.clips.map((clip) => (
-                    <div
-                      key={clip.id}
-                      onClick={() => selectClip(clip)}
-                      className={`p-4 rounded-xl border cursor-pointer transition-all flex gap-4 ${
-                        selectedClip?.id === clip.id
-                          ? "border-accent bg-accent/5 glow-purple"
-                          : "border-card-border bg-card hover:bg-muted/50 hover:border-border"
-                      }`}
-                    >
-                      {/* Thumbnail frame mock */}
-                      <div className="w-20 aspect-[9/16] bg-black border border-border rounded overflow-hidden shrink-0 flex items-center justify-center relative">
-                        {clip.thumbnail_path ? (
-                          <img
-                            src={getMediaUrl(clip.thumbnail_path)}
-                            alt="thumb"
-                            className="w-full h-full object-cover"
-                          />
-                        ) : (
-                          <span className="text-[9px] font-mono text-muted-foreground">NO IMAGE</span>
-                        )}
-                        <span className="absolute bottom-1 right-1 px-1 bg-black/85 rounded text-[8px] font-mono text-white">
-                          {clip.duration.toFixed(0)}s
-                        </span>
-                      </div>
-
-                      {/* Info and Scores */}
-                      <div className="flex-1 min-w-0 flex flex-col justify-between">
-                        <div>
-                          <h4 className="font-bold text-xs text-white truncate hover:text-accent transition-colors">
-                            {clip.title || `Clip #${clip.id}`}
-                          </h4>
-                          <span className="text-[10px] text-muted-foreground font-mono">
-                            Time: {clip.start_time.toFixed(1)}s - {clip.end_time.toFixed(1)}s
-                          </span>
-                        </div>
-
-                        {/* Hook & Virality Scores */}
-                        <div className="flex gap-4 border-t border-border/50 pt-2 mt-2">
-                          <div className="text-center">
-                            <div className="text-[10px] font-bold text-accent font-mono">{clip.hook_score}%</div>
-                            <div className="text-[8px] text-muted-foreground font-mono uppercase">Hook</div>
-                          </div>
-                          <div className="text-center">
-                            <div className="text-[10px] font-bold text-accent-blue font-mono">{clip.virality_score}%</div>
-                            <div className="text-[8px] text-muted-foreground font-mono uppercase">Virality</div>
-                          </div>
-                          <div className="text-center">
-                            <div className="text-[10px] font-bold text-white font-mono">{clip.retention_score}%</div>
-                            <div className="text-[8px] text-muted-foreground font-mono uppercase">Retention</div>
-                          </div>
-                        </div>
-
-                        {/* Warning tag */}
-                        {clip.warnings && (
-                          <div className="mt-1.5 text-[8px] font-bold font-mono text-rose-400 bg-rose-500/10 border border-rose-500/20 px-1 py-0.5 rounded w-fit uppercase">
-                            Warning: Violation
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          ) : (
-            selectedClip && (
-              <div className="bg-card border border-card-border rounded-xl p-6 space-y-6">
-                {/* AI Scores Summary Row */}
-                <div className="grid grid-cols-4 gap-4 text-center border-b border-border pb-6">
-                  <div>
-                    <span className="block text-2xl font-black text-accent">{selectedClip.hook_score}</span>
-                    <span className="text-[9px] font-mono text-muted-foreground uppercase">Hook Score</span>
-                  </div>
-                  <div>
-                    <span className="block text-2xl font-black text-accent-blue">{selectedClip.virality_score}</span>
-                    <span className="text-[9px] font-mono text-muted-foreground uppercase">Virality Score</span>
-                  </div>
-                  <div>
-                    <span className="block text-2xl font-black text-white">{selectedClip.retention_score}</span>
-                    <span className="text-[9px] font-mono text-muted-foreground uppercase">Retention Score</span>
-                  </div>
-                  <div>
-                    <span className="block text-2xl font-black text-white">{selectedClip.emotion_score}</span>
-                    <span className="text-[9px] font-mono text-muted-foreground uppercase">Emotion Score</span>
-                  </div>
-                </div>
-
-                {/* Edit Form */}
-                <form onSubmit={handleUpdateMetadata} className="space-y-4">
-                  <div className="space-y-1.5">
-                    <label className="text-xs text-muted-foreground font-medium">CLIP TITLE</label>
-                    <input
-                      type="text"
-                      value={editorTitle}
-                      onChange={(e) => setEditorTitle(e.target.value)}
-                      className="w-full bg-input border border-border rounded-lg px-4 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring text-white"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div className="space-y-1.5">
-                      <label className="text-xs text-muted-foreground font-medium">YOUTUBE SHORTS TITLE</label>
-                      <input
-                        type="text"
-                        value={editorShorts}
-                        onChange={(e) => setEditorShorts(e.target.value)}
-                        className="w-full bg-input border border-border rounded-lg px-4 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring text-white"
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <label className="text-xs text-muted-foreground font-medium">HASHTAGS</label>
-                      <input
-                        type="text"
-                        value={editorTags}
-                        onChange={(e) => setEditorTags(e.target.value)}
-                        className="w-full bg-input border border-border rounded-lg px-4 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring text-white"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div className="space-y-1.5">
-                      <label className="text-xs text-muted-foreground font-medium">TIKTOK CAPTION</label>
-                      <textarea
-                        rows={3}
-                        value={editorTiktok}
-                        onChange={(e) => setEditorTiktok(e.target.value)}
-                        className="w-full bg-input border border-border rounded-lg p-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring text-white resize-none"
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <label className="text-xs text-muted-foreground font-medium">INSTAGRAM REELS CAPTION</label>
-                      <textarea
-                        rows={3}
-                        value={editorInsta}
-                        onChange={(e) => setEditorInsta(e.target.value)}
-                        className="w-full bg-input border border-border rounded-lg p-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring text-white resize-none"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Subtitle JSON word list editor */}
-                  <div className="space-y-1.5">
-                    <div className="flex justify-between items-center">
-                      <label className="text-xs text-muted-foreground font-medium">SUBTITLE WORD SYNCHRONIZATION</label>
-                      <span className="text-[9px] font-mono text-muted-foreground">READ-ONLY SYNC FILE</span>
-                    </div>
-                    <textarea
-                      readOnly
-                      rows={4}
-                      value={editorSubtitles}
-                      className="w-full bg-black/40 border border-border rounded-lg p-3 text-[11px] font-mono text-muted-foreground focus:outline-none resize-none"
-                    />
-                  </div>
-
-                  <div className="flex justify-between items-center pt-2">
-                    <span className="text-xs text-emerald-400 font-mono font-semibold">{renderMessage}</span>
-                    <button
-                      type="submit"
-                      className="px-5 py-2 bg-muted hover:bg-muted/75 border border-border rounded-lg text-xs font-bold uppercase tracking-wider text-white shadow-md active:scale-95 transition-all"
-                    >
-                      Update Database Record
-                    </button>
-                  </div>
-                </form>
-              </div>
-            )
-          )}
-
-          {/* Tab 3: Approve & Publish queue content */}
-          {activeTab === "publish" && (
-            <div className="space-y-6">
-              {/* Job Scheduler Form */}
-              {selectedClip && selectedClip.status === "completed" ? (
-                <div className="bg-card border border-card-border rounded-xl p-6 space-y-6">
-                  <h3 className="text-sm font-bold text-white uppercase tracking-wider font-mono border-b border-border pb-2">
-                    Approve & Schedule Clip Posting (Selected: {selectedClip.title})
-                  </h3>
-
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                    {/* Select Channel */}
-                    <div className="space-y-1.5">
-                      <label className="text-xs text-muted-foreground font-medium">SELECT CHANNEL</label>
-                      {channels.length === 0 ? (
-                        <p className="text-xs text-red-400 mt-2">No accounts connected. Connect in Settings.</p>
-                      ) : (
-                        <select
-                          value={selectedChannelId}
-                          onChange={(e) => setSelectedChannelId(e.target.value)}
-                          className="w-full bg-input border border-border rounded-lg px-4 py-2.5 text-sm text-white"
-                        >
-                          {channels.map((chan) => (
-                            <option key={chan.id} value={chan.id}>
-                              {chan.name} ({chan.platform})
-                            </option>
-                          ))}
-                        </select>
-                      )}
-                    </div>
-
-                    {/* Select Publish Mode */}
-                    <div className="space-y-1.5">
-                      <label className="text-xs text-muted-foreground font-medium">PUBLISH TIME</label>
-                      <select
-                        value={publishMode}
-                        onChange={(e) => setPublishMode(e.target.value as any)}
-                        className="w-full bg-input border border-border rounded-lg px-4 py-2.5 text-sm text-white"
+          {/* Inspector Content */}
+          <div className="flex-1 overflow-y-auto p-6 space-y-6">
+            {!selectedClip ? (
+              <div className="text-center py-12 text-xs font-mono text-slate-400">Select a clip to edit settings</div>
+            ) : (
+              <>
+                {/* TAB 1: AI Copywriter */}
+                {activeTab === "copywriter" && (
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-slate-700">
+                        AI Copywriter Generator
+                      </h3>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        isLoading={isGeneratingCopy}
+                        onClick={handleRunAICopywriter}
+                        leftIcon={<Sparkles className="w-3.5 h-3.5 text-indigo-600" />}
                       >
-                        <option value="immediate">Publish Immediately</option>
-                        <option value="scheduled">Schedule Post</option>
-                      </select>
+                        Auto-Generate Text
+                      </Button>
                     </div>
 
-                    {/* Scheduled Time input */}
-                    {publishMode === "scheduled" && (
-                      <div className="space-y-1.5">
-                        <label className="text-xs text-muted-foreground font-medium">CHOOSE DATE & TIME</label>
-                        <input
-                          type="datetime-local"
-                          value={scheduledTime}
-                          onChange={(e) => setScheduledTime(e.target.value)}
-                          className="w-full bg-input border border-border rounded-lg px-4 py-2.5 text-sm text-white font-mono"
-                        />
-                      </div>
-                    )}
-                  </div>
+                    <Input
+                      label="Viral Hook Headline"
+                      value={copyTitle}
+                      onChange={(e) => setCopyTitle(e.target.value)}
+                    />
 
-                  <div className="flex justify-between items-center pt-2">
-                    <span className="text-xs text-accent font-mono font-semibold">{publishMessage}</span>
-                    <button
-                      type="button"
-                      onClick={handleQueueJob}
-                      disabled={channels.length === 0 || (publishMode === "scheduled" && !scheduledTime)}
-                      className="px-6 py-2.5 bg-accent hover:opacity-90 disabled:opacity-30 rounded-lg text-xs font-bold uppercase tracking-wider text-white active:scale-95 transition-all shadow-md"
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-mono font-medium uppercase tracking-wider text-slate-500">
+                        Social Caption / Description
+                      </label>
+                      <textarea
+                        rows={4}
+                        value={copyCaption}
+                        onChange={(e) => setCopyCaption(e.target.value)}
+                        className="w-full bg-slate-50 text-slate-800 placeholder-slate-400 text-sm rounded-lg border border-slate-200 p-3 focus:outline-none focus:border-indigo-500/50"
+                      />
+                    </div>
+
+                    <Input
+                      label="Targeted Topic Hashtags"
+                      value={copyHashtags}
+                      onChange={(e) => setCopyHashtags(e.target.value)}
+                    />
+
+                    <Button
+                      variant="primary"
+                      className="w-full"
+                      onClick={handleApplyCopywriter}
+                      leftIcon={<CheckCircle2 className="w-4 h-4" />}
                     >
-                      Approve & Queue Post
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="bg-card border border-card-border rounded-xl p-6 text-center text-xs font-mono text-muted-foreground">
-                  Select a completed clip from the "All Generated Clips" tab if you want to manually schedule/publish individual clips.
-                </div>
-              )}
-
-              {/* Publish Jobs Queue Status */}
-              <div className="bg-card border border-card-border rounded-xl p-6 space-y-4">
-                <h3 className="text-sm font-bold text-white uppercase tracking-wider font-mono border-b border-border pb-2">
-                  Publication Queue Status
-                </h3>
-
-                {publishJobs.length === 0 ? (
-                  <p className="text-xs text-muted-foreground font-mono">No active publish jobs for this project.</p>
-                ) : (
-                  <div className="space-y-3">
-                    {publishJobs.map((job) => {
-                      const channel = channels.find((c) => c.id === job.channel_id) || { name: "Channel", platform: "" };
-                      const clip = project.clips.find((c) => c.id === job.clip_id);
-                      return (
-                        <div key={job.id} className="p-4 bg-input border border-border rounded-lg flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-                          <div className="space-y-1 text-left">
-                            <div className="flex items-center gap-2">
-                              <span className="text-[10px] font-bold text-accent uppercase tracking-wider font-mono px-2 py-0.5 bg-accent/15 rounded-md">
-                                {channel.platform}
-                              </span>
-                              <span className="text-sm font-semibold text-white">{channel.name}</span>
-                              {clip && (
-                                <span className="text-xs text-muted-foreground truncate max-w-[250px]">
-                                  • Clip: {clip.title}
-                                </span>
-                              )}
-                            </div>
-                            
-                            <div className="text-[11px] text-muted-foreground font-mono">
-                              Status: <span className={`font-bold capitalize ${
-                                job.status === "published" ? "text-emerald-400" :
-                                job.status === "failed" ? "text-red-400" :
-                                job.status === "publishing" ? "text-amber-400" : "text-blue-400"
-                              }`}>{job.status}</span>
-                              {job.retry_count > 0 && ` (Retries: ${job.retry_count})`}
-                            </div>
-                            
-                            {job.scheduled_time && job.status === "scheduled" && (
-                              <div className="text-[10px] text-muted-foreground font-mono">
-                                Scheduled for: {new Date(job.scheduled_time).toLocaleString()}
-                              </div>
-                            )}
-
-                            {job.error_message && (
-                              <p className="text-[10px] text-red-400 font-mono mt-1 max-w-xl break-words">
-                                {job.error_message}
-                              </p>
-                            )}
-
-                            {job.platform_post_url && (
-                              <a
-                                href={job.platform_post_url}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="inline-flex items-center gap-1 text-[11px] text-emerald-400 hover:underline font-semibold mt-1"
-                              >
-                                View Post on Platform →
-                              </a>
-                            )}
-                          </div>
-
-                          {job.status === "published" ? (
-                            <div className="flex gap-4 border-l border-border pl-4 md:border-l-0 md:pl-0 font-mono">
-                              <div className="text-center">
-                                <span className="block text-xs font-bold text-white">{job.views}</span>
-                                <span className="text-[8px] text-muted-foreground uppercase">Views</span>
-                              </div>
-                              <div className="text-center">
-                                <span className="block text-xs font-bold text-white">{job.likes}</span>
-                                <span className="text-[8px] text-muted-foreground uppercase">Likes</span>
-                              </div>
-                              <div className="text-center">
-                                <span className="block text-xs font-bold text-white">{job.comments}</span>
-                                <span className="text-[8px] text-muted-foreground uppercase">Comments</span>
-                              </div>
-                            </div>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => handleCancelJob(job.id)}
-                              className="text-xs text-red-400 hover:text-red-300 font-semibold px-3 py-1.5 bg-red-500/10 hover:bg-red-500/20 border border-red-500/25 rounded-lg w-fit"
-                            >
-                              Cancel Job
-                            </button>
-                          )}
-                        </div>
-                      );
-                    })}
+                      Apply & Update Post Details
+                    </Button>
                   </div>
                 )}
-              </div>
-            </div>
-          )}
+
+                {/* TAB 2: Subtitle Presets */}
+                {activeTab === "subtitles" && (
+                  <div className="space-y-4">
+                    <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-slate-700">
+                      Burned Subtitle Presets
+                    </h3>
+
+                    <div className="grid grid-cols-2 gap-3">
+                      {[
+                        { name: "Alex Hormozi", desc: "Impact font, yellow highlight, karaoke timing" },
+                        { name: "Mr Beast", desc: "Big green text, dark shadow" },
+                        { name: "Minimal", desc: "Clean white bottom text" },
+                        { name: "Podcast", desc: "Yellow highlights, grey text" },
+                      ].map((preset) => (
+                        <button
+                          key={preset.name}
+                          onClick={() => setCaptionStyle(preset.name as any)}
+                          className={`p-3 rounded-xl border text-left transition-all ${
+                            captionStyle === preset.name
+                              ? "bg-indigo-50 border-indigo-350 text-indigo-950 shadow-sm"
+                              : "bg-slate-50 border-slate-200 text-slate-600 hover:text-slate-900 hover:bg-slate-100/50"
+                          }`}
+                        >
+                          <div className="font-bold text-xs text-slate-800">{preset.name}</div>
+                          <div className="text-[10px] text-slate-400 mt-1">{preset.desc}</div>
+                        </button>
+                      ))}
+                    </div>
+
+                    <Button
+                      variant="primary"
+                      className="w-full"
+                      isLoading={isRerendering}
+                      onClick={handleRerender}
+                      leftIcon={<RefreshCw className="w-4 h-4" />}
+                    >
+                      Re-Render Clip Subtitles
+                    </Button>
+                  </div>
+                )}
+
+                {/* TAB 3: Audio & Copyright Enhancements */}
+                {activeTab === "audio" && (
+                  <div className="space-y-4">
+                    <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-slate-700">
+                      Audio Processing & Filters
+                    </h3>
+
+                    <div className="space-y-3 p-4 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono">
+                      <label className="flex items-center justify-between cursor-pointer">
+                        <span className="text-slate-700 flex items-center gap-2">
+                          <Volume2 className="w-4 h-4 text-indigo-600" /> Voice Frequency Equalizer (Highpass 80Hz)
+                        </span>
+                        <input
+                          type="checkbox"
+                          checked={voiceEnhance}
+                          onChange={(e) => setVoiceEnhance(e.target.checked)}
+                          className="accent-indigo-600 rounded"
+                        />
+                      </label>
+
+                      <label className="flex items-center justify-between cursor-pointer border-t border-slate-200 pt-3">
+                        <span className="text-slate-700 flex items-center gap-2">
+                          <Zap className="w-4 h-4 text-amber-500" /> Loudness Normalization (-16 LUFS)
+                        </span>
+                        <input
+                          type="checkbox"
+                          checked={normalizeAudio}
+                          onChange={(e) => setNormalizeAudio(e.target.checked)}
+                          className="accent-indigo-600 rounded"
+                        />
+                      </label>
+
+                      <label className="flex items-center justify-between cursor-pointer border-t border-slate-200 pt-3">
+                        <span className="text-slate-700 flex items-center gap-2">
+                          <ShieldCheck className="w-4 h-4 text-emerald-600" /> Copyright Fingerprint Bypass (+1.5% Pitch Shift)
+                        </span>
+                        <input
+                          type="checkbox"
+                          checked={bypassCopyright}
+                          onChange={(e) => setBypassCopyright(e.target.checked)}
+                          className="accent-indigo-600 rounded"
+                        />
+                      </label>
+                    </div>
+
+                    <Button
+                      variant="primary"
+                      className="w-full"
+                      isLoading={isRerendering}
+                      onClick={handleRerender}
+                      leftIcon={<RefreshCw className="w-4 h-4" />}
+                    >
+                      Apply Audio Filters & Re-Render
+                    </Button>
+                  </div>
+                )}
+
+                {/* TAB 4: Publish & Schedule */}
+                {activeTab === "publish" && (
+                  <div className="space-y-4">
+                    <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-slate-700">
+                      Social Upload & Scheduling
+                    </h3>
+
+                    <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
+                      <div className="text-xs text-slate-600 font-sans">
+                        Schedule this clip for automated publishing to YouTube Shorts or Instagram Reels.
+                      </div>
+
+                      <Button
+                        variant="primary"
+                        className="w-full"
+                        onClick={() => setIsScheduleOpen(true)}
+                        leftIcon={<Send className="w-4 h-4" />}
+                      >
+                        Open Social Schedule Picker
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
         </div>
       </div>
-    </div>
+
+      {/* Schedule Picker Modal */}
+      <Modal isOpen={isScheduleOpen} onClose={() => setIsScheduleOpen(false)} title="Schedule Social Post">
+        <div className="space-y-4">
+          <div className="space-y-1.5">
+            <label className="block text-xs font-mono uppercase tracking-wider text-white/60">
+              Select Social Account
+            </label>
+            <select
+              value={selectedChannelId || ""}
+              onChange={(e) => setSelectedChannelId(Number(e.target.value))}
+              className="w-full bg-[#18181b] border border-white/10 text-white rounded-lg p-2.5 text-sm"
+            >
+              <option value="">Select channel...</option>
+              {channels.map((ch) => (
+                <option key={ch.id} value={ch.id}>
+                  {ch.platform.toUpperCase()} — {ch.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="block text-xs font-mono uppercase tracking-wider text-white/60">
+              Scheduled Date & Time (Local Time)
+            </label>
+            <input
+              type="datetime-local"
+              value={scheduledTime}
+              onChange={(e) => setScheduledTime(e.target.value)}
+              className="w-full bg-[#18181b] border border-white/10 text-white rounded-lg p-2.5 text-sm font-mono"
+            />
+          </div>
+
+          <Button
+            variant="primary"
+            className="w-full"
+            disabled={!selectedChannelId}
+            onClick={handleCreatePublishSchedule}
+          >
+            Confirm Post Schedule
+          </Button>
+        </div>
+      </Modal>
+    </motion.div>
   );
 }

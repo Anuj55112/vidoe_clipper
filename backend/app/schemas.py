@@ -81,6 +81,8 @@ class ClipResponse(ClipBase):
     is_audio_normalized: bool
     is_voice_enhanced: bool
     is_copyright_bypass: bool
+    prediction_json: Optional[str] = None
+    feature_vector_json: Optional[str] = None
 
     class Config:
         from_attributes = True
@@ -95,6 +97,7 @@ class QueueItemResponse(BaseModel):
     error_message: Optional[str] = None
     created_at: datetime
     updated_at: datetime
+    queue_position: Optional[int] = None
 
     class Config:
         from_attributes = True
@@ -162,8 +165,17 @@ class PublishJobResponse(PublishJobBase):
     views: int
     likes: int
     comments: int
+    shares: int
+    retention_data: Optional[str] = None
     created_at: datetime
     updated_at: datetime
+    clip_title: Optional[str] = None
+    clip_thumbnail_path: Optional[str] = None
+    clip_project_id: Optional[int] = None
+    virality_score: Optional[int] = None
+    hook_score: Optional[int] = None
+    retention_score: Optional[int] = None
+    emotion_score: Optional[int] = None
 
     class Config:
         from_attributes = True

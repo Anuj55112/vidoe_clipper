@@ -35,7 +35,7 @@ class Project(Base):
     original_video_path = Column(String, nullable=True)
     audio_path = Column(String, nullable=True)
     transcript_json_path = Column(String, nullable=True)
-    status = Column(String, default="pending")  # 'pending', 'processing', 'completed', 'failed'
+    status = Column(String, default="pending")  # 'pending', 'processing', 'completed', 'failed', 'paused'
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
     
     campaign_id = Column(Integer, ForeignKey("campaigns.id"), nullable=True)
@@ -61,7 +61,7 @@ class Clip(Base):
     instagram_caption = Column(Text, nullable=True)
     youtube_shorts_title = Column(String, nullable=True)
     hashtags = Column(Text, nullable=True)
-    status = Column(String, default="pending")  # 'pending', 'rendering', 'completed', 'failed'
+    status = Column(String, default="pending")  # 'pending', 'rendering', 'completed', 'failed', 'paused'
     video_path = Column(String, nullable=True)    # Path to final 9:16 export
     thumbnail_path = Column(String, nullable=True)
     caption_style = Column(String, default="Alex Hormozi")
@@ -74,6 +74,9 @@ class Clip(Base):
     is_audio_normalized = Column(Boolean, default=False)
     is_voice_enhanced = Column(Boolean, default=False)
     is_copyright_bypass = Column(Boolean, default=True)
+
+    prediction_json = Column(Text, nullable=True)
+    feature_vector_json = Column(Text, nullable=True)
 
     project = relationship("Project", back_populates="clips")
 
@@ -121,6 +124,8 @@ class PublishJob(Base):
     views = Column(Integer, default=0)
     likes = Column(Integer, default=0)
     comments = Column(Integer, default=0)
+    shares = Column(Integer, default=0)
+    retention_data = Column(Text, nullable=True)
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)
 

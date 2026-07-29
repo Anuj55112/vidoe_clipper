@@ -33,6 +33,14 @@ class VideoDownloader:
             'outtmpl': str(output_dir / 'original_video.%(ext)s'),
             'merge_output_format': 'mp4',
             'noplaylist': True,
+            'extractor_args': {
+                'youtube': {
+                    'player_client': ['android', 'web'],
+                }
+            },
+            'retries': 10,
+            'fragment_retries': 10,
+            'http_chunk_size': 10485760, # 10MB chunks to prevent HTTP 403 throttling
         }
 
         # Hook to monitor download progress
