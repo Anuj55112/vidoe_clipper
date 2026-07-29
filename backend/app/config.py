@@ -92,11 +92,11 @@ class AppConfig:
 
     @property
     def max_clips_per_project(self) -> int:
-        return int(self.get_setting("max_clips_per_project", "5"))
+        return int(self.get_setting("max_clips_per_project", "15"))
 
     @property
     def min_virality_score(self) -> float:
-        return float(self.get_setting("min_virality_score", "88.0"))
+        return float(self.get_setting("min_virality_score", "80.0"))
 
     @property
     def pause_until_time(self) -> str:

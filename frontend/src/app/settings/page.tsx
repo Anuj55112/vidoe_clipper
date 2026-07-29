@@ -57,6 +57,9 @@ export default function SettingsPage() {
         max_posts_day: "20",
         max_publish_retries: "3",
         enable_autopublish_after_render: "true",
+        max_clips_per_project: "5",
+        min_virality_score: "85.0",
+        only_best_viral_clips: "true",
         ...settings,
       });
     }
@@ -200,6 +203,40 @@ export default function SettingsPage() {
                 value={formState.fallback_chain || "Gemini,OpenAI,Ollama"}
                 onChange={(e) => handleChange("fallback_chain", e.target.value)}
               />
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-6 pt-4 border-t border-slate-100">
+                <div className="space-y-1.5">
+                  <Input
+                    label="Max Clips per Project"
+                    type="number"
+                    min="1"
+                    max="50"
+                    value={formState.max_clips_per_project || "5"}
+                    onChange={(e) => handleChange("max_clips_per_project", e.target.value)}
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <Input
+                    label="Min Virality Score Threshold"
+                    type="text"
+                    value={formState.min_virality_score || "85.0"}
+                    onChange={(e) => handleChange("min_virality_score", e.target.value)}
+                  />
+                </div>
+
+                <div className="space-y-1.5 flex flex-col justify-end pb-3">
+                  <label className="flex items-center gap-2.5 text-xs font-mono font-medium uppercase tracking-wider text-slate-500 select-none cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={formState.only_best_viral_clips === "true"}
+                      onChange={(e) => handleChange("only_best_viral_clips", e.target.checked ? "true" : "false")}
+                      className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 w-4 h-4"
+                    />
+                    Only Best Viral Clips
+                  </label>
+                </div>
+              </div>
             </CardContent>
           </Card>
         )}
