@@ -1,9 +1,15 @@
 import os
 from pathlib import Path
 from typing import Optional
+from dotenv import load_dotenv
 
 # Base directories
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+# Load environment variables from .env files
+load_dotenv(dotenv_path=BASE_DIR / ".env")
+load_dotenv(dotenv_path=BASE_DIR.parent / ".env")
+
 DB_PATH = BASE_DIR / "scrollstop.db"
 DATABASE_URL = f"sqlite:///{DB_PATH}"
 
