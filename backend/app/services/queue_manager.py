@@ -225,11 +225,13 @@ class ProcessingWorker:
             db.close()
 
     def _recover_stuck_processing_tasks(self):
-        """Detect queue items stuck in 'processing' for > 20 minutes (worker crash) and requeue them."""
+        """Detect queue items stuck in 'processing' or stuck in downloading ('pending' with progress 0..100) and recover them."""
         import datetime
         db: Session = SessionLocal()
         try:
             cutoff = datetime.datetime.utcnow() - datetime.timedelta(minutes=20)
+            
+            # 1. Recover items stuck in 'processing' status
             stuck = db.query(models.QueueItem).filter(
                 models.QueueItem.status == "processing",
                 models.QueueItem.updated_at < cutoff
@@ -244,6 +246,25 @@ class ProcessingWorker:
                 if proj:
                     proj.status = "processing"
                 db.commit()
+                with self.downloading_lock:
+                    self.downloading_projects.discard(item.project_id)
+                self.add_project_to_queue(item.project_id)
+
+            # 2. Recover items stuck in downloading phase (pending status with progress between 0% and 100%)
+            stuck_downloading = db.query(models.QueueItem).filter(
+                models.QueueItem.status == "pending",
+                models.QueueItem.progress > 0.0,
+                models.QueueItem.progress < 100.0,
+                models.QueueItem.updated_at < cutoff
+            ).all()
+            for item in stuck_downloading:
+                print(f"Worker Heartbeat: Project {item.project_id} download stuck at {item.progress}% since {item.updated_at}. Restarting download.")
+                item.progress = 0.0
+                item.current_step = "Requeued download after crash detection"
+                item.error_message = None
+                db.commit()
+                with self.downloading_lock:
+                    self.downloading_projects.discard(item.project_id)
                 self.add_project_to_queue(item.project_id)
         except Exception as e:
             print(f"Worker Heartbeat error: {e}")
