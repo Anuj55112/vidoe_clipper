@@ -346,6 +346,211 @@ export default function SettingsPage() {
           </Card>
         )}
 
+        {/* TAB 4: Storage Settings */}
+        {activeSubTab === "storage" && (
+          <div className="space-y-6">
+            <Card className="bg-white border border-slate-200">
+              <CardHeader>
+                <CardTitle className="text-slate-800">Local Storage Preferences</CardTitle>
+                <CardDescription className="text-slate-500">Configure local clip outputs and intermediate directories.</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <Input
+                  label="Local Output Folder Path"
+                  value={formState.output_folder || ""}
+                  onChange={(e) => handleChange("output_folder", e.target.value)}
+                  placeholder="e.g. /Users/name/Movies/ClipMeDaddy"
+                />
+              </CardContent>
+            </Card>
+
+            <Card className="bg-white border border-slate-200">
+              <CardHeader>
+                <CardTitle className="text-slate-800">Staging Cloud Storage Provider</CardTitle>
+                <CardDescription className="text-slate-500">Configure where rendered video clips are hosted temporarily for automated social publishing.</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-6">
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-mono uppercase tracking-wider text-slate-500">
+                    Staging Storage Provider
+                  </label>
+                  <select
+                    value={formState.staging_storage_provider || "local"}
+                    onChange={(e) => handleChange("staging_storage_provider", e.target.value)}
+                    className="w-full bg-slate-50 border border-slate-200 text-slate-800 rounded-lg p-2.5 text-sm"
+                  >
+                    <option value="local">Local Filesystem Only</option>
+                    <option value="cloudinary">Cloudinary Media Hosting</option>
+                    <option value="s3">Amazon AWS S3 Bucket</option>
+                  </select>
+                </div>
+
+                {formState.staging_storage_provider === "cloudinary" && (
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-4 border-t border-slate-100">
+                    <Input
+                      label="Cloudinary Cloud Name"
+                      value={formState.cloudinary_cloud_name || ""}
+                      onChange={(e) => handleChange("cloudinary_cloud_name", e.target.value)}
+                    />
+                    <Input
+                      label="Cloudinary API Key"
+                      value={formState.cloudinary_api_key || ""}
+                      onChange={(e) => handleChange("cloudinary_api_key", e.target.value)}
+                    />
+                    <Input
+                      label="Cloudinary API Secret"
+                      type="password"
+                      value={formState.cloudinary_api_secret || ""}
+                      onChange={(e) => handleChange("cloudinary_api_secret", e.target.value)}
+                    />
+                  </div>
+                )}
+
+                {formState.staging_storage_provider === "s3" && (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-4 border-t border-slate-100">
+                    <Input
+                      label="S3 Bucket Name"
+                      value={formState.s3_bucket_name || ""}
+                      onChange={(e) => handleChange("s3_bucket_name", e.target.value)}
+                    />
+                    <Input
+                      label="S3 Region"
+                      value={formState.s3_region || "us-east-1"}
+                      onChange={(e) => handleChange("s3_region", e.target.value)}
+                    />
+                    <Input
+                      label="AWS Access Key ID"
+                      value={formState.s3_access_key_id || ""}
+                      onChange={(e) => handleChange("s3_access_key_id", e.target.value)}
+                    />
+                    <Input
+                      label="AWS Secret Access Key"
+                      type="password"
+                      value={formState.s3_secret_access_key || ""}
+                      onChange={(e) => handleChange("s3_secret_access_key", e.target.value)}
+                    />
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+        )}
+
+        {/* TAB 5: Social Accounts */}
+        {activeSubTab === "publishing" && (
+          <div className="space-y-6">
+            <Card className="bg-white border border-slate-200">
+              <CardHeader>
+                <CardTitle className="text-slate-800">Linked Channel Accounts</CardTitle>
+                <CardDescription className="text-slate-500">Channels authorized to publish automated YouTube Shorts and Instagram Reels.</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                {channels.length === 0 ? (
+                  <p className="text-sm font-mono text-slate-400">No linked channel accounts configured yet.</p>
+                ) : (
+                  <div className="space-y-3">
+                    {channels.map((chan: any) => (
+                      <div key={chan.id} className="flex items-center justify-between p-4 bg-slate-50 border border-slate-200 rounded-xl">
+                        <div className="flex items-center gap-3">
+                          <span className="text-[10px] font-bold text-indigo-600 bg-indigo-50 border border-indigo-100 uppercase tracking-wider font-mono px-2 py-0.5 rounded-md">
+                            {chan.platform}
+                          </span>
+                          <span className="text-sm font-semibold text-slate-700">{chan.name}</span>
+                        </div>
+                        <Button
+                          type="button"
+                          variant="danger"
+                          size="sm"
+                          onClick={() => deleteChannel(chan.id)}
+                        >
+                          Disconnect Account
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+
+            <Card className="bg-white border border-slate-200">
+              <CardHeader>
+                <CardTitle className="text-slate-800">Connect New Social Channel</CardTitle>
+                <CardDescription className="text-slate-500">Authorize a new account to publish vertical clips automatically.</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-6">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-mono uppercase tracking-wider text-slate-500">
+                      Platform Type
+                    </label>
+                    <select
+                      value={newChannel.platform}
+                      onChange={(e) => setNewChannel((prev) => ({ ...prev, platform: e.target.value }))}
+                      className="w-full bg-slate-50 border border-slate-200 text-slate-800 rounded-lg p-2.5 text-sm"
+                    >
+                      <option value="instagram">Instagram Reels</option>
+                      <option value="youtube">YouTube Shorts</option>
+                    </select>
+                  </div>
+
+                  <Input
+                    label="Channel Display Name"
+                    value={newChannel.name}
+                    onChange={(e) => setNewChannel((prev) => ({ ...prev, name: e.target.value }))}
+                    placeholder="e.g. scrollstop256"
+                  />
+                </div>
+
+                {newChannel.platform === "instagram" ? (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-4 border-t border-slate-100">
+                    <Input
+                      label="Meta Access Token"
+                      type="password"
+                      value={instaCreds.accessToken}
+                      onChange={(e) => setInstaCreds((prev) => ({ ...prev, accessToken: e.target.value }))}
+                    />
+                    <Input
+                      label="Instagram Business Account ID"
+                      value={instaCreds.instagramBusinessAccountId}
+                      onChange={(e) => setInstaCreds((prev) => ({ ...prev, instagramBusinessAccountId: e.target.value }))}
+                    />
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-4 border-t border-slate-100">
+                    <Input
+                      label="Google Client ID"
+                      value={ytCreds.clientId}
+                      onChange={(e) => setYtCreds((prev) => ({ ...prev, clientId: e.target.value }))}
+                    />
+                    <Input
+                      label="Google Client Secret"
+                      type="password"
+                      value={ytCreds.clientSecret}
+                      onChange={(e) => setYtCreds((prev) => ({ ...prev, clientSecret: e.target.value }))}
+                    />
+                    <Input
+                      label="OAuth Refresh Token"
+                      type="password"
+                      value={ytCreds.refreshToken}
+                      onChange={(e) => setYtCreds((prev) => ({ ...prev, refreshToken: e.target.value }))}
+                    />
+                  </div>
+                )}
+
+                <div className="flex justify-end pt-4 border-t border-slate-100">
+                  <Button
+                    type="button"
+                    disabled={!newChannel.name}
+                    onClick={handleAddChannel}
+                  >
+                    Connect Account
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+        )}
+
         {/* Save Bar */}
         <div className="flex justify-end pt-4 border-t border-slate-200">
           <Button type="submit" variant="primary" isLoading={isSaving} leftIcon={<CheckCircle2 className="w-4 h-4" />}>

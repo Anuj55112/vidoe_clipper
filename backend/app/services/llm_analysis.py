@@ -65,7 +65,7 @@ class LLMAnalyzer:
             "intense emotional reactions, hilarious punchlines, controversial assertions, or mind-blowing insights."
         )
 
-        chunk_size = 75
+        chunk_size = 35
         chunks = [simplified_segments[i:i + chunk_size] for i in range(0, len(simplified_segments), chunk_size)]
         
         all_clips = []
